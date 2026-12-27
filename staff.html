@@ -307,6 +307,13 @@
           <thead><tr><th>वार्षिक सारांश तपशील</th><th>रक्कम (₹)</th></tr></thead>
           <tbody>
             ${sumRow('एकूण वार्षिक पगार (Gross)',annual.gross)}
+            ${sumRow('एकूण महागाई भत्ता (DA)',annual.daAmt)}
+            ${sumRow('एकूण DA फरक (DA ARR)',annual.daArr)}
+            ${sumRow('एकूण घरभाडे भत्ता (HRA)',annual.hraAmt)}
+            ${sumRow('एकूण HRA फरक (HRA ARR)',annual.hraArr)}
+            ${sumRow('एकूण वाहन / प्रवास भत्ता',annual.taAmt)}
+            ${sumRow('एकूण NPS जमा',annual.npsGovtAmt)}
+            ${sumRow('एकूण शासकीय कपात',annual.tdsTotalDed)}
             ${sumRow('एकूण रयत बँक कपात',annual.rayatBank)}
             ${sumRow('एकूण कृतज्ञता निधी',annual.krutadnyata)}
             ${num(annual.special)>0?sumRow('एकूण विशेष निधी',annual.special):''}
