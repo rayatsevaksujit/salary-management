@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f3d7a">
+<title>शिक्षक वार्षिक पगार, कर्ज कपात व आयकर विवरण</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<style>
+  :root{--pri:#1d4ed8;--acc:#0f766e;--bg:#eef6ff;--card:#fff;--tx:#0f172a;--mut:#475569;--bd:#cbd5e1;--ok:#15803d;--err:#b91c1c;}
+  *{box-sizing:border-box;}
+  body{margin:0;min-height:100vh;font-family:"Noto Sans Devanagari",system-ui,-apple-system,sans-serif;color:var(--tx);background:linear-gradient(135deg,#e0f2fe 0%,#f0fdfa 45%,#eef2ff 100%);padding:16px 12px;}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+  .login-wrap{min-height:calc(100vh - 32px);display:flex;align-items:center;justify-content:center;}
+  .login-card{width:100%;max-width:430px;background:rgba(255,255,255,.94);backdrop-filter:blur(12px);border:1px solid #fff;border-radius:22px;padding:24px 22px;box-shadow:0 20px 50px rgba(15,23,42,.12);animation:fadeUp .5s ease both;position:relative;overflow:hidden;}
+  .login-card::before{content:"";position:absolute;top:0;left:0;right:0;height:5px;background:linear-gradient(90deg,#2563eb,#06b6d4,#10b981,#f59e0b);}
+  .ico{width:56px;height:56px;border-radius:16px;margin:2px auto 10px;display:flex;align-items:center;justify-content:center;font-size:28px;background:linear-gradient(135deg,#dbeafe,#ccfbf1);border:1px solid #bae6fd;}
+  h1{margin:0;text-align:center;font-size:20px;color:#1e3a8a;}
+  .sub{margin:4px 0 14px;text-align:center;font-size:13px;color:var(--mut);font-weight:600;}
+  .fld{margin-bottom:12px;}
+  .fld label{display:block;font-size:13px;font-weight:700;color:#1e293b;margin-bottom:5px;}
+  .fld select,.fld input{width:100%;min-height:46px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:12px;font-size:15px;background:#f8fafc;color:var(--tx);font-family:inherit;}
+  .fld input.en{font-family:system-ui,-apple-system,Arial,sans-serif;text-transform:uppercase;letter-spacing:.6px;font-weight:700;}
+  .fld select:focus,.fld input:focus{outline:none;border-color:#0284c7;background:#fff;box-shadow:0 0 0 3px rgba(14,165,233,.16);}
+  .pwd-row{display:flex;gap:6px;}
+  .eye{width:46px;min-height:46px;border:none;border-radius:12px;background:#e2e8f0;color:#1e293b;font-size:18px;cursor:pointer;flex-shrink:0;}
+  .btn{width:100%;min-height:48px;border:none;border-radius:13px;background:linear-gradient(135deg,#2563eb,#0d9488);color:#fff;font-size:15.5px;font-weight:800;cursor:pointer;font-family:inherit;box-shadow:0 10px 22px rgba(37,99,235,.22);}
+  .btn:disabled{opacity:.65;cursor:not-allowed;}
+  .msg{display:none;padding:9px 11px;border-radius:10px;font-size:13px;font-weight:700;margin-bottom:10px;}
+  .msg.err{display:block;background:#fee2e2;color:var(--err);border:1px solid #fca5a5;}
+  .msg.info{display:block;background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;}
+  .hide{display:none!important;}
+  .rep-wrap{max-width:1180px;margin:0 auto;animation:fadeUp .4s ease both;}
+  .rep-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;}
+  .rbtn{padding:8px 14px;border:none;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;}
+  .rbtn.pri{background:linear-gradient(135deg,#2563eb,#0d9488);color:#fff;}
+  .rbtn.sec{background:#e2e8f0;color:#0f172a;}
+  .rep-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(15,23,42,.08);}
+  .rep-hd{text-align:center;border-bottom:2px solid #1e3a8a;padding-bottom:10px;margin-bottom:12px;}
+  .rep-hd .sch{font-size:18px;font-weight:800;color:#0f172a;}
+  .rep-hd .ttl{font-size:13.5px;font-weight:700;color:#1e3a8a;margin-top:2px;}
+  .emp-meta{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px;margin-bottom:12px;}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:14px;}
+  .kpi{background:#f8fafc;border:1px solid #e2e8f0;border-left:4px solid #2563eb;border-radius:10px;padding:9px 11px;}
+  .kpi.grn{border-left-color:#15803d;}.kpi.amb{border-left-color:#b45309;}.kpi.red{border-left-color:#dc2626;}
+  .kpi .kl{font-size:11.5px;color:var(--mut);font-weight:600;}
+  .kpi .kv{font-size:17px;font-weight:800;color:#0f172a;margin-top:2px;font-variant-numeric:tabular-nums;}
+  .tbl-wrap{overflow-x:auto;}
+  table{width:100%;border-collapse:collapse;font-size:12px;}
+  th,td{border:1px solid #cbd5e1;padding:5px 6px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  th{background:#e2e8f0;color:#0f172a;font-weight:700;text-align:center;}
+  td.l,th.l{text-align:left;}
+  tr.tot td{background:#f1f5f9;font-weight:800;}
+  @media print{
+    @page{size:A4 landscape;margin:8mm}
+    body{background:#fff;padding:0}
+    .no-print{display:none!important}
+    .rep-card{border:0;box-shadow:none;padding:0}
+    table{font-size:10px}
+    th,td{padding:3px 4px;border-color:#334155}
+    th,tr.tot td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+
+<div id="loginView" class="login-wrap">
+  <div class="login-card">
+    <div class="ico">📄</div>
+    <h1 id="schTitle">सेवक वार्षिक कपात पोर्टल</h1>
+    <p class="sub" id="periodSub">लोड होत आहे...</p>
+    <div id="lMsg" class="msg"></div>
+    <form id="unlockForm" onsubmit="unlockSlip(event)" class="hide" autocomplete="off">
+      <div class="fld">
+        <label for="staffSel">१. तुमचे नाव निवडा</label>
+        <select id="staffSel" required></select>
+      </div>
+      <div class="fld">
+        <label for="panInp">२. तुमचा PAN नंबर (Password)</label>
+        <div class="pwd-row">
+          <input id="panInp" class="en" type="password" maxlength="10" required placeholder="उदा. ABCDE1234F" inputmode="latin" autocapitalize="characters">
+          <button type="button" class="eye" onclick="togPan(this)" aria-label="Show PAN">👁</button>
+        </div>
+      </div>
+      <button id="goBtn" type="submit" class="btn">🔓 माझे विवरण पहा</button>
+    </form>
+    <p style="margin:14px 0 0;text-align:center;font-size:11px;color:#64748b;">तुमची माहिती तुमच्या PAN नंबरने एन्क्रिप्ट (लॉक) केलेली आहे.</p>
+  </div>
+</div>
+
+<div id="repView" class="rep-wrap hide">
+  <div class="rep-bar no-print">
+    <button type="button" class="rbtn sec" onclick="backToPicker()">← नाव बदला / बाहेर पडा</button>
+    <button type="button" class="rbtn pri" onclick="window.print()">🖨️ प्रिंट / PDF सेव्ह करा</button>
+  </div>
+  <div id="repCard" class="rep-card"></div>
+</div>
+
+<script>
+  const firebaseConfig = {
+    apiKey: "AIzaSyCN27OjqcwG3Jiv2AnGev2Sq3O5c6ifKGw",
+    authDomain: "schoolportal-da564.firebaseapp.com",
+    projectId: "schoolportal-da564",
+    storageBucket: "schoolportal-da564.firebasestorage.app",
+    messagingSenderId: "133664185292",
+    appId: "1:133664185292:web:9b8a0296ec45ba50c0db69",
+    measurementId: "G-EN95HD2G5P"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  const fmt = v => num(v) ? Math.round(num(v)).toLocaleString('en-IN') : '-';
+  const normPan = v => String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'').trim();
+
+  const params = new URLSearchParams(location.search);
+  const SCHOOL_SLUG = (params.get('s') || params.get('school') || '').trim();
+  let INDEX_META = null;
+
+  function setMsg(txt, kind) {
+    const el = $('lMsg');
+    el.textContent = txt || '';
+    el.className = 'msg' + (kind ? ' ' + kind : '');
+  }
+  function togPan(btn) {
+    const el = $('panInp');
+    const show = el.type === 'password';
+    el.type = show ? 'text' : 'password';
+    btn.textContent = show ? '🙈' : '👁';
+  }
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function decryptAesGcm(cipherJsonStr, pan) {
+    const np = normPan(pan);
+    const env = JSON.parse(cipherJsonStr);
+    if (!env || env.v !== 2 || !env.salt || !env.iv || !env.ct) throw new Error('Invalid cipher');
+    const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(np), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: b64ToBytes(env.salt), iterations: 100000, hash: 'SHA-256' },
+      keyMat,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(env.iv) }, key, b64ToBytes(env.ct));
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  async function init() {
+    if (!SCHOOL_SLUG) {
+      $('periodSub').textContent = '';
+      setMsg('⚠️ ही लिंक अपूर्ण आहे. कृपया शाळेकडून मिळालेली पूर्ण लिंक उघडा.', 'err');
+      return;
+    }
+    try {
+      const snap = await db.collection('portalData').doc('staffSlips_' + SCHOOL_SLUG).get();
+      if (!snap.exists) {
+        $('periodSub').textContent = '';
+        setMsg('या शाळेचे वार्षिक विवरण अद्याप प्रकाशित (Publish) केलेले नाही.', 'info');
+        return;
+      }
+      const d = snap.data() || {};
+      const list = JSON.parse(d.staffListJson || '[]');
+      INDEX_META = { schoolName: d.schoolName || SCHOOL_SLUG, periodTitle: d.periodTitle || '', list };
+      $('schTitle').textContent = INDEX_META.schoolName;
+      $('periodSub').textContent = 'वार्षिक पगार, कर्ज कपात व आयकर विवरण • ' + (INDEX_META.periodTitle || '');
+      const sel = $('staffSel');
+      sel.innerHTML = '<option value="">-- तुमचे नाव निवडा --</option>' + list.map(x =>
+        `<option value="${esc(x.id)}">${esc(x.nameMr || x.nameEn || x.id)}${x.desigMr ? ' (' + esc(x.desigMr) + ')' : ''}</option>`
+      ).join('');
+      if (!list.length) {
+        setMsg('सध्या या यादीत कोणतेही नाव उपलब्ध नाही.', 'info');
+        return;
+      }
+      $('unlockForm').classList.remove('hide');
+    } catch (e) {
+      $('periodSub').textContent = '';
+      setMsg('❌ माहिती लोड करताना त्रुटी: ' + ((e && e.message) || e), 'err');
+    }
+  }
+
+  async function unlockSlip(ev) {
+    ev.preventDefault();
+    const id = $('staffSel').value;
+    const pan = normPan($('panInp').value);
+    if (!id) { setMsg('कृपया तुमचे नाव निवडा.', 'err'); return; }
+    if (pan.length < 5) { setMsg('कृपया योग्य PAN नंबर टाका.', 'err'); return; }
+    setMsg('', '');
+    $('goBtn').disabled = true; $('goBtn').textContent = '⏳ तपासत आहे...';
+    try {
+      const snap = await db.collection('portalData').doc('staffSlips_' + SCHOOL_SLUG).collection('slips').doc(id).get();
+      if (!snap.exists) { setMsg('या कर्मचाऱ्याचे विवरण सापडले नाही.', 'err'); return; }
+      const cipher = (snap.data() || {}).cipher;
+      const data = await decryptAesGcm(cipher, pan);
+      renderReport(data);
+      $('loginView').classList.add('hide');
+      $('repView').classList.remove('hide');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) {
+      setMsg('❌ PAN नंबर चुकीचा आहे. कृपया तुमचा बरोबर PAN नंबर टाका.', 'err');
+    } finally {
+      $('goBtn').disabled = false; $('goBtn').textContent = '🔓 माझे विवरण पहा';
+    }
+  }
+
+  function backToPicker() {
+    $('panInp').value = '';
+    $('repCard').innerHTML = '';
+    $('repView').classList.add('hide');
+    $('loginView').classList.remove('hide');
+    setMsg('', '');
+  }
+
+  function renderReport(p) {
+    const months = Array.isArray(p.months) ? p.months : [];
+    const t = p.totals || {};
+    const rows = months.map(m => `<tr>
+      <td class="l"><b>${esc(m.labelMr || m.ymKey)}</b></td>
+      <td>${fmt(m.basic)}</td>
+      <td>${fmt(m.gross)}</td>
+      <td>${fmt(m.fixedDeposit)}</td>
+      <td>${fmt(m.loan1)}</td>
+      <td>${fmt(m.loan2)}</td>
+      <td>${fmt(m.loan5)}</td>
+      <td>${fmt(m.vehicleLoan)}</td>
+      <td>${fmt(m.homeLoan)}</td>
+      <td>${fmt(m.saving)}</td>
+      <td>${fmt(m.krutadnyata)}</td>
+      <td>${fmt(m.special)}</td>
+      <td><b>${fmt(m.incomeTax)}</b></td>
+      <td><b>${fmt(m.totalDed)}</b></td>
+      <td>${fmt(m.netPay)}</td>
+    </tr>`).join('');
+    $('repCard').innerHTML = `
+      <div class="rep-hd">
+        <div class="sch">${esc(p.schoolName || (INDEX_META && INDEX_META.schoolName) || '')}</div>
+        <div class="ttl">वैयक्तिक वार्षिक पगार, कर्ज कपात व आयकर विवरण — ${esc(p.periodTitle || '')}</div>
+      </div>
+      <div class="emp-meta">
+        <span>सेवक: <b>${esc(p.nameMr || p.nameEn || '')}</b></span>
+        ${p.nameEn ? `<span>English: <b>${esc(p.nameEn)}</b></span>` : ''}
+        <span>पदनाम: <b>${esc(p.desigMr || '-')}</b></span>
+        <span>PAN: <b>${esc(p.pan || '')}</b></span>
+        ${p.memNo && p.memNo !== '0' ? `<span>सभासद क्र.: <b>${esc(p.memNo)}</b></span>` : ''}
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="kl">एकूण पगार (Gross)</div><div class="kv">₹ ${fmt(t.gross)}</div></div>
+        <div class="kpi amb"><div class="kl">रयत बँक कपात</div><div class="kv">₹ ${fmt(t.rayatBank)}</div></div>
+        <div class="kpi"><div class="kl">कृतज्ञता निधी (K.Nidhi)</div><div class="kv">₹ ${fmt(t.krutadnyata)}</div></div>
+        <div class="kpi red"><div class="kl">Income Tax (TDS)</div><div class="kv">₹ ${fmt(t.incomeTax)}</div></div>
+        <div class="kpi red"><div class="kl">एकूण कपात</div><div class="kv">₹ ${fmt(t.totalDed)}</div></div>
+        <div class="kpi grn"><div class="kl">निव्वळ पगार</div><div class="kv">₹ ${fmt(t.netPay)}</div></div>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr>
+            <th class="l">महिना</th><th>मूळ वेतन</th><th>एकूण पगार</th><th>कायम ठेव</th>
+            <th>कर्ज 1</th><th>कर्ज 2</th><th>कर्ज 5</th><th>वाहन कर्ज</th><th>गृह कर्ज</th>
+            <th>सेव्हिंग</th><th>K.Nidhi</th><th>विशेष निधी</th><th>Inc. Tax</th><th>एकूण कपात</th><th>निव्वळ</th>
+          </tr></thead>
+          <tbody>
+            ${rows}
+            <tr class="tot">
+              <td class="l">एकूण (${months.length} महिने)</td>
+              <td>${fmt(t.basic)}</td><td>${fmt(t.gross)}</td><td>${fmt(t.fixedDeposit)}</td>
+              <td>${fmt(t.loan1)}</td><td>${fmt(t.loan2)}</td><td>${fmt(t.loan5)}</td>
+              <td>${fmt(t.vehicleLoan)}</td><td>${fmt(t.homeLoan)}</td><td>${fmt(t.saving)}</td>
+              <td>${fmt(t.krutadnyata)}</td><td>${fmt(t.special)}</td><td>${fmt(t.incomeTax)}</td>
+              <td>${fmt(t.totalDed)}</td><td>${fmt(t.netPay)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:#64748b;text-align:right;">प्रकाशन दिनांक: ${esc(p.publishedAt || '')}</div>`;
+  }
+
+  init();
+</script>
+</body>
+</html>
