@@ -1117,9 +1117,13 @@ body.portal-mode .nav-tabs {
       <button class="btn btn-sm" onclick="closeEmpModal()">✖ बंद करा</button>
     </div>
     <div class="form-grid" id="empModalBody"></div>
-    <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px;">
-      <button class="btn" onclick="closeEmpModal()">रद्द करा</button>
-      <button class="btn btn-pri" onclick="saveEmpModal()">💾 जतन करा</button>
+    <div id="empModalTdsStatus" style="display:none;margin-top:10px;padding:7px 10px;border-radius:7px;font-size:12.5px;font-weight:700;"></div>
+    <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <button type="button" class="btn btn-acc btn-sm" onclick="fetchCurrentEmpFromTds()" title="TDS प्रणालीमधून या कर्मचाऱ्याचे नाव, पदनाम, PAN, आधार, मोबाईल व मूळ वेतन आपोआप भरा">🔄 TDS मधून ही माहिती आणा</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn" onclick="closeEmpModal()">रद्द करा</button>
+        <button class="btn btn-pri" onclick="saveEmpModal()">💾 जतन करा</button>
+      </div>
     </div>
   </div>
 </div>
@@ -2474,6 +2478,7 @@ function renderEditorTab(school, rec) {
           <button class="btn btn-pri btn-sm" onclick="addNewEmp()">+ नवीन सेवक जोडा</button>
           <button class="btn btn-sm" onclick="exportConsolidatedCSV()" title="चालू महिन्यातील सर्व सेवकांचे सर्व स्तंभ (पगार + कपात + PAN) CSV मध्ये डाउनलोड करा">📥 संपूर्ण महिना CSV</button>
           <button class="btn btn-acc btn-sm" onclick="exportAllMonthsCSV()" title="सर्व महिने व सर्व विभागांचा संपूर्ण डेटा एकाच CSV मध्ये डाउनलोड करा">📥 सर्व महिने CSV</button>
+          <button type="button" class="btn btn-pri btn-sm" onclick="syncContactsFromTdsCloud()" title="TDS प्रणालीमधून सर्व कर्मचाऱ्यांचे नसलेले PAN, आधार, मोबाईल व पदनाम आपोआप भरा">🔄 TDS मधून PAN/Mob</button>
           <button class="btn btn-danger btn-sm" onclick="deleteCurrentMonth()">🗑 हा महिना हटवा</button>
         </div>
       </div>
@@ -3534,6 +3539,7 @@ function openEmpModal(empId) {
   const e = rec.employees.find(x => x.id === empId);
   if (!e) return;
   editingEmpId = empId;
+  const _stEl = document.getElementById("empModalTdsStatus"); if (_stEl) { _stEl.style.display = "none"; _stEl.textContent = ""; }
   document.getElementById("empModalBody").innerHTML = `
     <div class="fld"><label>सेवकाचे नाव (मराठी)</label><input class="ctrl" id="m_nameMr" value="${esc(e.nameMr)}"></div>
     <div class="fld"><label>English Name (for IT List)</label><input class="ctrl en" id="m_nameEn" value="${esc(e.nameEn)}"></div>
@@ -3552,6 +3558,142 @@ function openEmpModal(empId) {
 function closeEmpModal() {
   editingEmpId = null;
   document.getElementById("empModal").classList.remove("open");
+}
+
+async function loadTdsEmployeesForSync() {
+  if (typeof SAL_CLOUD === 'undefined' || !SAL_CLOUD.user || !SAL_CLOUD.db) {
+    throw new Error('Firebase कनेक्ट नाही. कृपया शाळा लॉगिन पोर्टलवरून लॉगिन करा.');
+  }
+  const snap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + SAL_CLOUD.user).get();
+  if (!snap.exists) {
+    throw new Error('या शाळेसाठी Firebase मध्ये TDS डेटा (tdsData_' + SAL_CLOUD.user + ') अजून सापडला नाही.');
+  }
+  const raw = (snap.data() || {}).dataJson;
+  const tds = typeof raw === 'string' ? JSON.parse(raw) : null;
+  if (!tds) throw new Error('TDS डेटा वाचता आला नाही.');
+  const list = [];
+  const seen = new Set();
+  const pushEmp = e => {
+    if (!e || !String(e.n || '').trim()) return;
+    const k = String(e.pan || '').toUpperCase().trim() + '|' + String(e.n || '').toUpperCase().trim();
+    if (seen.has(k)) return;
+    seen.add(k);
+    list.push(e);
+  };
+  if (tds.departments && typeof tds.departments === 'object') {
+    Object.values(tds.departments).forEach(d => { if (d && Array.isArray(d.emps)) d.emps.forEach(pushEmp); });
+  }
+  if (Array.isArray(tds.emps)) tds.emps.forEach(pushEmp);
+  // Also include fyArchive's latest entries if current depts are empty
+  if (!list.length && tds.fyArchive && typeof tds.fyArchive === 'object') {
+    Object.keys(tds.fyArchive).sort().reverse().forEach(fy => {
+      const fd = tds.fyArchive[fy];
+      if (fd && fd.departments) Object.values(fd.departments).forEach(d => { if (d && Array.isArray(d.emps)) d.emps.forEach(pushEmp); });
+    });
+  }
+  return list;
+}
+
+function smartFindTdsEmp(tdsEmps, queryObj) {
+  const normPan = v => String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'').trim();
+  const digits = v => String(v||'').replace(/\D/g,'');
+  const normMob = v => { const d = digits(v); return d.length >= 10 ? d.slice(-10) : d; };
+  const normNm = v => String(v||'').toUpperCase().replace(/^(?:SHRI|SMT|MRS|MR|MS|MISS|DR|KU|PROF)\.?\s+/g,'').replace(/[.,]/g,' ').replace(/\s+/g,' ').trim();
+  const tokens = v => normNm(v).split(' ').filter(t => t.length >= 2);
+  const sp = normPan(queryObj.pan), sa = digits(queryObj.aadhaar), sm = normMob(queryObj.mobile), sn = normNm(queryObj.nameEn || '');
+  if (sp.length >= 5) { const h = tdsEmps.find(t => normPan(t.pan) === sp); if (h) return { emp: h, by: 'PAN' }; }
+  if (sa.length >= 8) { const h = tdsEmps.find(t => digits(t.aad) === sa); if (h) return { emp: h, by: 'Aadhaar' }; }
+  if (sm.length === 10) { const h = tdsEmps.find(t => normMob(t.mob) === sm); if (h) return { emp: h, by: 'Mobile' }; }
+  if (sn.length >= 3) {
+    const ex = tdsEmps.filter(t => normNm(t.n) === sn);
+    if (ex.length === 1) return { emp: ex[0], by: 'नाव' };
+    // Token-set match handles "Ghat Vidyadhar Bhupal" <-> "VIDYADHAR BHUPAL GHAT"
+    const qt = tokens(sn);
+    if (qt.length >= 2) {
+      const qset = new Set(qt);
+      const exactSet = tdsEmps.filter(t => {
+        const tt = tokens(t.n);
+        return tt.length >= 2 && qt.every(x => tt.includes(x)) && tt.length === qset.size;
+      });
+      if (exactSet.length === 1) return { emp: exactSet[0], by: 'नाव (शब्द जुळणी)' };
+      const partial = tdsEmps.filter(t => {
+        const tt = tokens(t.n);
+        return tt.length >= 2 && qt.filter(x => tt.includes(x)).length >= 2;
+      });
+      if (partial.length === 1) return { emp: partial[0], by: 'नाव (2 शब्द जुळणी)' };
+    }
+  }
+  return null;
+}
+
+function tdsEmpMonthPayAndNps(t, monthNum) {
+  // TDS MONTHS: Mar=0, Apr=1, May=2, Jun=4, Jul=5, Aug=6, Sep=8, Oct=9, Nov=10, Dec=12, Jan=13, Feb=14
+  const map = { 3:0, 4:1, 5:2, 6:4, 7:5, 8:6, 9:8, 10:9, 11:10, 12:12, 1:13, 2:14 };
+  const rows = Array.isArray(t.rows) ? t.rows : [];
+  const mi = map[monthNum];
+  let pay = 0, hasNps = false;
+  if (mi != null && rows[mi] && num(rows[mi].pay) > 0) pay = Math.round(num(rows[mi].pay));
+  if (!pay) {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i] && num(rows[i].pay) > 0) { pay = Math.round(num(rows[i].pay)); break; }
+    }
+  }
+  if (rows.some(r => r && (num(r.n10) > 0 || num(r.n14) > 0))) hasNps = true;
+  return { pay, hasNps };
+}
+
+async function fetchCurrentEmpFromTds() {
+  const stEl = document.getElementById('empModalTdsStatus');
+  const setSt = (msg, ok) => {
+    if (!stEl) return;
+    stEl.style.display = 'block';
+    stEl.textContent = msg;
+    stEl.style.background = ok ? '#dcfce7' : '#fef2f2';
+    stEl.style.color = ok ? '#166534' : '#991b1b';
+    stEl.style.border = '1px solid ' + (ok ? '#86efac' : '#fca5a5');
+  };
+  setSt('⏳ TDS प्रणालीमधून माहिती शोधत आहे...', true);
+  try {
+    const tdsEmps = await loadTdsEmployeesForSync();
+    if (!tdsEmps.length) { setSt('⚠️ TDS मध्ये अद्याप कोणतेही कर्मचारी नाहीत.', false); return; }
+    const q = {
+      nameEn: document.getElementById('m_nameEn')?.value || '',
+      pan: document.getElementById('m_pan')?.value || '',
+      aadhaar: document.getElementById('m_aadhaar')?.value || '',
+      mobile: document.getElementById('m_mobile')?.value || ''
+    };
+    let hit = smartFindTdsEmp(tdsEmps, q);
+    let t = hit ? hit.emp : null;
+    let by = hit ? hit.by : '';
+    if (!t) {
+      const listTxt = tdsEmps.map((e, i) => (i + 1) + '. ' + e.n + (e.pan ? ' (' + e.pan + ')' : '')).join('\n');
+      const pick = prompt('आपोआप जुळणी सापडली नाही ("' + (q.nameEn || document.getElementById('m_nameMr')?.value || '') + '").\n\nTDS मधून कर्मचाऱ्याचा क्रमांक टाका:\n\n' + listTxt);
+      if (!pick) { setSt('ℹ️ निवड रद्द केली.', false); return; }
+      const idx = parseInt(pick, 10) - 1;
+      if (!Number.isFinite(idx) || idx < 0 || idx >= tdsEmps.length) { setSt('⚠️ चुकीचा क्रमांक निवडला.', false); return; }
+      t = tdsEmps[idx];
+      by = 'मॅन्युअल निवड';
+    }
+    const setIf = (id, val, force) => {
+      const el = document.getElementById(id);
+      if (!el || !val) return false;
+      if (force || !String(el.value || '').trim() || el.value === '0') { el.value = val; return true; }
+      return false;
+    };
+    const filled = [];
+    if (setIf('m_nameEn', String(t.n || '').trim(), false)) filled.push('English Name');
+    if (setIf('m_desigEn', String(t.d || '').trim(), false)) filled.push('Designation');
+    if (setIf('m_pan', String(t.pan || '').toUpperCase().replace(/[^A-Z0-9]/g,''), false)) filled.push('PAN');
+    if (setIf('m_aadhaar', String(t.aad || '').replace(/\D/g,'').slice(0,12), false)) filled.push('Aadhaar');
+    if (setIf('m_mobile', String(t.mob || '').replace(/\D/g,'').slice(-10), false)) filled.push('Mobile');
+    const info = tdsEmpMonthPayAndNps(t, appState.activeMonth);
+    if (info.pay > 0 && setIf('m_basic', String(info.pay), false)) filled.push('Basic Pay');
+    const npsEl = document.getElementById('m_hasNps');
+    if (npsEl && info.hasNps && !npsEl.checked) { npsEl.checked = true; filled.push('NPS लागू'); }
+    setSt('✅ TDS मधून जुळले (' + by + '): ' + t.n + (filled.length ? ' — भरलेले: ' + filled.join(', ') : ' (सर्व माहिती आधीच भरलेली होती)') + '. आता "💾 जतन करा" दाबा!', true);
+  } catch (e) {
+    setSt('❌ ' + ((e && e.message) || e), false);
+  }
 }
 
 function saveEmpModal() {
@@ -5233,38 +5375,9 @@ async function syncContactsFromTdsCloud() {
   const normMob = v => { const d = digits(v); return d.length >= 10 ? d.slice(-10) : d; };
   const normNm = v => String(v||'').toUpperCase().replace(/^(?:SHRI|SMT|MRS|MR|MS|MISS|DR|KU|PROF)\.?\s+/g,'').replace(/[.,]/g,' ').replace(/\s+/g,' ').trim();
   try {
-    const snap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + SAL_CLOUD.user).get();
-    if (!snap.exists) {
-      alert('या शाळेसाठी Firebase मध्ये TDS डेटा (tdsData_' + SAL_CLOUD.user + ') अजून सापडला नाही.');
-      return;
-    }
-    const raw = (snap.data() || {}).dataJson;
-    const tds = typeof raw === 'string' ? JSON.parse(raw) : null;
-    if (!tds) throw new Error('TDS डेटा वाचता आला नाही.');
-    const tdsEmps = [];
-    if (tds.departments && typeof tds.departments === 'object') {
-      Object.values(tds.departments).forEach(d => { if (d && Array.isArray(d.emps)) tdsEmps.push(...d.emps); });
-    } else if (Array.isArray(tds.emps)) {
-      tdsEmps.push(...tds.emps);
-    }
+    const tdsEmps = await loadTdsEmployeesForSync();
     if (!tdsEmps.length) { alert('TDS मध्ये अद्याप कोणतेही कर्मचारी नाहीत.'); return; }
-    const findTds = se => {
-      const sp = normPan(se.pan), sa = digits(se.aadhaar), sm = normMob(se.mobile), sn = normNm(se.nameEn || '');
-      if (sp.length >= 5) { const h = tdsEmps.find(t => normPan(t.pan) === sp); if (h) return h; }
-      if (sa.length >= 8) { const h = tdsEmps.find(t => digits(t.aad) === sa); if (h) return h; }
-      if (sm.length === 10) { const h = tdsEmps.find(t => normMob(t.mob) === sm); if (h) return h; }
-      if (sn.length >= 4) {
-        const ex = tdsEmps.filter(t => normNm(t.n) === sn);
-        if (ex.length === 1) return ex[0];
-        const parts = sn.split(' ').filter(Boolean);
-        if (parts.length >= 2) {
-          const f = parts[0], l = parts[parts.length-1];
-          const fz = tdsEmps.filter(t => { const en = normNm(t.n); return en.includes(f) && en.includes(l); });
-          if (fz.length === 1) return fz[0];
-        }
-      }
-      return null;
-    };
+    const findTds = se => { const h = smartFindTdsEmp(tdsEmps, se); return h ? h.emp : null; };
     const school = getActiveSchool();
     let panCnt = 0, mobCnt = 0, aadCnt = 0, stillMissing = new Set();
     Object.entries(appState.records || {}).forEach(([k, rec]) => {
