@@ -118,6 +118,9 @@ button, select, input, textarea {
 .btn-ghost:hover { background: rgba(255,255,255,0.24); }
 #settingsModal .btn-ghost { background: #e2e8f0; color: #0f172a; border-color: #cbd5e1; }
 #settingsModal .btn-ghost:hover { background: #cbd5e1; }
+.sal-lock-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:#fef2f2;border:2px solid #fca5a5;color:#991b1b;border-radius:10px;padding:10px 14px;margin:0 0 12px;font-weight:700;font-size:13px;}
+.sal-locked-tbl input,.sal-locked-tbl select,.sal-locked-tbl button{pointer-events:none!important;opacity:.72!important;}
+.sal-locked-tbl{background:#f8fafc;}
 .btn-warn {
   background: var(--warn-soft);
   color: var(--warn);
@@ -2097,7 +2100,7 @@ function renderContextBar() {
   const copySel = document.getElementById("copyFromSelect");
   const prefix = `${appState.activeSchoolId}|${appState.activeDept}|`;
   const curKey = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
-  const otherKeys = Object.keys(appState.records).filter(k => k.startsWith(prefix) && k !== curKey).sort().reverse();
+  const otherKeys = Object.keys(appState.records).filter(k => k.startsWith(prefix) && k !== curKey && appState.records[k] && Array.isArray(appState.records[k].employees) && appState.records[k].employees.length > 0).sort().reverse();
   if (otherKeys.length === 0) {
     copySel.innerHTML = `<option value="">मागील महिना उपलब्ध नाही</option>`;
   } else {
@@ -2152,6 +2155,7 @@ function onMonthYearChange() {
 }
 
 function copyFromSelectedMonth() {
+  if (!ensureMonthUnlocked()) return;
   const srcKey = document.getElementById("copyFromSelect").value;
   if (!srcKey || !appState.records[srcKey]) {
     alert("कॉपी करण्यासाठी मागील महिन्याची यादी निवडा.");
@@ -2159,18 +2163,47 @@ function copyFromSelectedMonth() {
   }
   const curKey = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
   const src = appState.records[srcKey];
+  const srcEmps = Array.isArray(src.employees) ? src.employees : [];
+  if (!srcEmps.length) { alert("निवडलेल्या महिन्यात कोणतेही कर्मचारी नाहीत."); return; }
+
+  const [sy, sm] = srcKey.split("|")[2].split("-");
+  const smObj = MONTHS_MR.find(x => x.idx === Number(sm));
+  const srcLabel = (smObj ? smObj.mr : sm) + " " + sy;
+  const tgtLabel = getMonthYearLabelMr();
+  const existing = appState.records[curKey];
+  const hasExisting = existing && Array.isArray(existing.employees) && existing.employees.length > 0;
+  const ok = confirm(
+    (hasExisting ? "⚠️ " + tgtLabel + " मध्ये आधीच " + existing.employees.length + " सेवक आहेत!\n\n" : "")
+    + srcLabel + " (" + srcEmps.length + " सेवक) ची माहिती → " + tgtLabel + " मध्ये कॉपी करायची का?\n"
+    + "(१ दिवसाचा / विशेष निधी पुढच्या महिन्यात आपोआप कॉपी होणार नाही — गरज असेल तर पुन्हा चालू करा.)"
+  );
+  if (!ok) return;
+
   const mStr = String(appState.activeMonth).padStart(2, "0");
-  appState.records[curKey] = {
+  const nextRec = {
     ...JSON.parse(JSON.stringify(src)),
+    specialEnabled: false,
+    isLocked: false,
+    lockedAt: "",
     outwardNo: "",
     itDate: `01-${mStr}-${appState.activeYear}`,
     letterDate: "",
     customLetterBody: "",
-    employees: src.employees.map(e => makeEmp({ ...e, id: undefined }))
+    employees: srcEmps.map(e => makeEmp({ ...e, id: undefined, special: 0 }))
   };
+  appState.records[curKey] = nextRec;
   saveState();
   renderAll();
-  alert("मागील महिन्याची माहिती यशस्वीरित्या कॉपी झाली! आता हवे ते बदल करा.");
+  const t = calcTotals(nextRec);
+  const f = v => Math.round(num(v)).toLocaleString("en-IN");
+  alert(
+    "✅ " + srcLabel + " → " + tgtLabel + " कॉपी झाली!\n\n"
+    + "सेवक: " + nextRec.employees.length + "\n"
+    + "रयत बँक: ₹" + f(t.rayatBank) + "\n"
+    + "कृतज्ञता निधी: ₹" + f(t.krutadnyata) + "\n"
+    + "Income Tax: ₹" + f(t.incomeTax) + "\n"
+    + "एकूण कपात: ₹" + f(t.grand)
+  );
 }
 
 function switchTab(tab) {
@@ -2284,6 +2317,48 @@ function handleGridKey(ev, empIdx, field) {
 }
 
 /* ==================== TAB 1: DATA EDITOR ==================== */
+function ensureMonthUnlocked() {
+  const rec = getOrCreateCurrentRecord();
+  if (rec && rec.isLocked) {
+    alert('🔒 हा महिना फायनल सेव्ह व लॉक केलेला आहे!\n\nबदल करायचा असल्यास वरच्या "🔓 एडिट सुरू करा" बटणावर क्लिक करा.');
+    return false;
+  }
+  return true;
+}
+
+async function lockCurrentMonth() {
+  const rec = getOrCreateCurrentRecord();
+  if (!rec.employees || !rec.employees.length) {
+    alert('⚠️ रिकामा महिना लॉक करता येत नाही. आधी कर्मचाऱ्यांची माहिती भरा.');
+    return;
+  }
+  const lbl = getMonthYearLabelMr() + ' (' + getDeptLabelMr() + ')';
+  if (!confirm('🔒 "' + lbl + '" ची कपात यादी पूर्ण झाली आहे का?\n\nलॉक केल्यानंतर:\n• सर्व माहिती Firebase वर फायनल सेव्ह होईल.\n• चुकीने कोणताही बदल होऊ नये म्हणून एडिट बंद केले जाईल.\n• सर्व प्रिंट, CSV आणि TDS Fetch नेहमीप्रमाणे चालू राहतील!')) return;
+  rec.isLocked = true;
+  rec.lockedAt = new Date().toLocaleString('en-IN');
+  saveState();
+  if (typeof salCloudSave === 'function') {
+    try { await salCloudSave(false); } catch (e) {}
+  }
+  renderAll();
+  alert('✅ "' + lbl + '" फायनल सेव्ह व लॉक झाले!\n(जर कधी बदल करायचाच असेल तर "🔓 एडिट सुरू करा" बटण आहे.)');
+}
+
+function unlockCurrentMonth() {
+  const rec = getOrCreateCurrentRecord();
+  if (!rec.isLocked) return;
+  const lbl = getMonthYearLabelMr() + ' (' + getDeptLabelMr() + ')';
+  // 3-step intentional confirmation requested by user
+  if (!confirm('⚠️ पायरी 1 / 3:\n\nखरोखर "' + lbl + '" या फायनल केलेल्या कपात यादीत बदल (Edit) करायचा आहे का?')) return;
+  if (!confirm('🖨️ पायरी 2 / 3:\n\nजर तुम्ही या महिन्याची प्रिंट आधीच काढली असेल, तर बदल केल्यानंतर ती जुनी प्रिंट बदलून नवीन प्रिंट काढावी लागेल!\n\nतुम्ही याची खात्री देता का?')) return;
+  if (!confirm('📋 पायरी 3 / 3:\n\nशालार्थ / पगार बिलमधील सर्व कपात रकमाही बदलल्या आहेत याची खात्री करा (किंवा बदल केल्यानंतर लगेच तिकडेही बदल करा).\n\nआता एडिट सुरू करायचे का?')) return;
+  rec.isLocked = false;
+  rec.lockedAt = '';
+  saveState();
+  renderAll();
+  alert('🔓 "' + lbl + '" साठी एडिट सुरू झाले आहे.\nबदल पूर्ण झाल्यावर पुन्हा "🔒 फायनल सेव्ह व लॉक करा" दाबायला विसरू नका!');
+}
+
 function renderEditorTab(school, rec) {
   const tot = calcTotals(rec);
   const issues = getAuditIssues(rec);
@@ -2488,7 +2563,10 @@ function renderEditorTab(school, rec) {
       <div class="card-head">
         <h3>${esc(school.nameMr ? school.nameMr + " — " : "")}${getDeptLabelMr()} (${getMonthYearLabelMr()})</h3>
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button class="btn btn-pri btn-sm" onclick="addNewEmp()">+ नवीन सेवक जोडा</button>
+          ${rec.isLocked
+            ? `<button type="button" class="btn btn-warn btn-sm" onclick="unlockCurrentMonth()" style="font-weight:700;">🔓 एडिट सुरू करा</button>`
+            : `<button type="button" class="btn btn-pri btn-sm" onclick="lockCurrentMonth()" style="background:#15803d;font-weight:700;">🔒 फायनल सेव्ह व लॉक करा</button>
+          <button class="btn btn-pri btn-sm" onclick="addNewEmp()">+ नवीन सेवक जोडा</button>`}
           <button class="btn btn-sm" onclick="exportConsolidatedCSV()" title="चालू महिन्यातील सर्व सेवकांचे सर्व स्तंभ (पगार + कपात + PAN) CSV मध्ये डाउनलोड करा">📥 संपूर्ण महिना CSV</button>
           <button class="btn btn-acc btn-sm" onclick="exportAllMonthsCSV()" title="सर्व महिने व सर्व विभागांचा संपूर्ण डेटा एकाच CSV मध्ये डाउनलोड करा">📥 सर्व महिने CSV</button>
           <button type="button" class="btn btn-pri btn-sm" onclick="syncContactsFromTdsCloud()" title="TDS प्रणालीमधून सर्व कर्मचाऱ्यांचे नसलेले PAN, आधार, मोबाईल व पदनाम आपोआप भरा">🔄 TDS मधून PAN/Mob</button>
@@ -2496,7 +2574,8 @@ function renderEditorTab(school, rec) {
           <button class="btn btn-danger btn-sm" onclick="deleteCurrentMonth()">🗑 हा महिना हटवा</button>
         </div>
       </div>
-      <div class="table-scroll">
+      ${rec.isLocked ? `<div class="sal-lock-banner"><span>🔒 हा महिना (${getMonthYearLabelMr()}) फायनल सेव्ह व लॉक आहे${rec.lockedAt?' — '+esc(rec.lockedAt):''}. चुकीने बदल होऊ नयेत म्हणून एडिट बंद केले आहे.</span><button type="button" class="btn btn-warn btn-sm" onclick="unlockCurrentMonth()" style="font-weight:700;">🔓 एडिट सुरू करा</button></div>` : ''}
+      <div class="table-scroll${rec.isLocked?' sal-locked-tbl':''}">
         <table class="edit-tbl">
           <thead>
             <tr>
@@ -3421,6 +3500,7 @@ function setSpecialTitle(title) {
 }
 
 function recalcAllKrutadnyata() {
+  if (!ensureMonthUnlocked()) return;
   const rec = getOrCreateCurrentRecord();
   if (rec.krutRule === "manual") {
     alert("कृतज्ञता नियम 'मॅन्युअल' वर आहे. आपोआप मोजण्यासाठी १% Ceil/Floor/Round निवडा.");
@@ -3488,6 +3568,7 @@ function updateEmp(empId, field, value) {
 }
 
 function addNewEmp() {
+  if (!ensureMonthUnlocked()) return;
   const rec = ensureSalaryDefaults(getOrCreateCurrentRecord());
   const d = getActiveDeptObj();
   rec.employees.push(makeEmp({
@@ -3500,6 +3581,7 @@ function addNewEmp() {
 }
 
 function deleteEmp(empId) {
+  if (!ensureMonthUnlocked()) return;
   const rec = getOrCreateCurrentRecord();
   const emp = rec.employees.find(x => x.id === empId);
   if (!emp) return;
@@ -3510,6 +3592,7 @@ function deleteEmp(empId) {
 }
 
 function moveEmp(idx, dir) {
+  if (!ensureMonthUnlocked()) return;
   const rec = getOrCreateCurrentRecord();
   const target = idx + dir;
   if (target < 0 || target >= rec.employees.length) return;
@@ -3548,7 +3631,7 @@ function renderMonthMgrList() {
       const yp = ym.split('-');
       const mObj = MONTHS_MR.find(x => x.idx === Number(yp[1]));
       const mLab = (mObj ? mObj.mr : yp[1]) + ' ' + yp[0];
-      return { key, dept, dLab, ym, mLab, cnt: emps.length, totDed, totIt };
+      return { key, dept, dLab, ym, mLab, cnt: emps.length, totDed, totIt, isLocked: Boolean(rec && rec.isLocked) };
     })
     .sort((a,b) => (b.ym + b.dept).localeCompare(a.ym + a.dept));
   if (!rows.length) {
@@ -3558,7 +3641,7 @@ function renderMonthMgrList() {
   const f = v => Math.round(num(v)).toLocaleString('en-IN');
   box.innerHTML = `<table class="edit-tbl" style="width:100%;font-size:12.5px">
     <thead><tr><th>अ.क्र.</th><th>महिना</th><th>विभाग</th><th>कर्मचारी</th><th>एकूण कपात ₹</th><th>IT ₹</th><th>कृती</th></tr></thead>
-    <tbody>${rows.map((r,i)=>`<tr><td>${i+1}</td><td style="text-align:left"><b>${esc(r.mLab)}</b></td><td>${esc(r.dLab)}</td><td>${r.cnt}</td><td style="text-align:right">${f(r.totDed)}</td><td style="text-align:right">${f(r.totIt)}</td><td style="white-space:nowrap"><button type="button" class="btn btn-sm" onclick="jumpToSavedMonth('${esc(r.key)}')">उघडा</button> <button type="button" class="btn btn-danger btn-sm" onclick="deleteSavedMonthByKey('${esc(r.key)}')">🗑 डिलीट</button></td></tr>`).join('')}</tbody>
+    <tbody>${rows.map((r,i)=>`<tr><td>${i+1}</td><td style="text-align:left"><b>${esc(r.mLab)}</b>${r.isLocked?' <span style="font-size:10.5px;background:#dcfce7;color:#166534;padding:1px 6px;border-radius:999px;">🔒 लॉक</span>':''}</td><td>${esc(r.dLab)}</td><td>${r.cnt}</td><td style="text-align:right">${f(r.totDed)}</td><td style="text-align:right">${f(r.totIt)}</td><td style="white-space:nowrap"><button type="button" class="btn btn-sm" onclick="jumpToSavedMonth('${esc(r.key)}')">उघडा</button> <button type="button" class="btn btn-danger btn-sm" onclick="deleteSavedMonthByKey('${esc(r.key)}')">🗑 डिलीट</button></td></tr>`).join('')}</tbody>
   </table>`;
 }
 function jumpToSavedMonth(key) {
@@ -3580,6 +3663,7 @@ function deleteSavedMonthByKey(key) {
   const yp = (p[2]||'').split('-');
   const mObj = MONTHS_MR.find(x => x.idx === Number(yp[1]));
   const lbl = (mObj ? mObj.mr : yp[1]) + ' ' + yp[0] + ' (' + p[1] + ')';
+  if (appState.records[key] && appState.records[key].isLocked) { alert('🔒 "' + lbl + '" हा महिना लॉक आहे! डिलीट करायचे असल्यास आधी तो महिना उघडून 🔓 एडिट सुरू करा.'); return; }
   if (!confirm('⚠️ "' + lbl + '" चा डेटा कायमचा डिलीट करायचा का?\n(इतर भरलेले महिने सुरक्षित राहतील!)')) return;
   delete appState.records[key];
   const curKey = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
@@ -3597,6 +3681,7 @@ function deleteSavedMonthByKey(key) {
 }
 
 function deleteCurrentMonth() {
+  if (!ensureMonthUnlocked()) return;
   const curKey = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
   const prefix = `${appState.activeSchoolId}|${appState.activeDept}|`;
   const allKeys = Object.keys(appState.records).filter(k => k.startsWith(prefix)).sort();
@@ -3849,6 +3934,7 @@ async function fetchCurrentEmpFromTds() {
 }
 
 function saveEmpModal() {
+  if (!ensureMonthUnlocked()) return;
   const rec = ensureSalaryDefaults(getOrCreateCurrentRecord());
   const e = rec.employees.find(x => x.id === editingEmpId);
   if (!e) return closeEmpModal();
