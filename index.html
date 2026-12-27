@@ -1144,6 +1144,18 @@ body.portal-mode .nav-tabs {
   </div>
 </div>
 
+<!-- Saved Months Manager Modal -->
+<div class="modal-backdrop no-print" id="monthMgrModal" style="z-index:10040;" onclick="if(event.target===this)closeMonthMgrModal()">
+  <div class="modal-card" style="max-width:660px;max-height:85vh;display:flex;flex-direction:column;">
+    <div class="card-head">
+      <h3 style="font-size:15.5px;">📋 सेव्ह केलेले महिने पहा / नको असलेले डिलीट करा</h3>
+      <button type="button" class="btn btn-sm" onclick="closeMonthMgrModal()">✖ बंद करा</button>
+    </div>
+    <div style="font-size:12.5px;color:#475569;margin:6px 0 8px;">ज्या महिन्यांचा डेटा ठेवायचा आहे ते ठेवा; नको असलेले / जुने रिकामे महिने समोरील <b>🗑 डिलीट</b> बटणाने काढून टाका (आपोआप Firebase वर सेव्ह होईल).</div>
+    <div id="monthMgrList" style="overflow-y:auto;max-height:58vh;"></div>
+  </div>
+</div>
+
 <!-- Unified System Settings Modal -->
 <div class="modal-backdrop no-print" id="settingsModal">
   <div class="modal-card" style="max-width:860px;">
@@ -2495,6 +2507,7 @@ function renderEditorTab(school, rec) {
           <button class="btn btn-sm" onclick="exportConsolidatedCSV()" title="चालू महिन्यातील सर्व सेवकांचे सर्व स्तंभ (पगार + कपात + PAN) CSV मध्ये डाउनलोड करा">📥 संपूर्ण महिना CSV</button>
           <button class="btn btn-acc btn-sm" onclick="exportAllMonthsCSV()" title="सर्व महिने व सर्व विभागांचा संपूर्ण डेटा एकाच CSV मध्ये डाउनलोड करा">📥 सर्व महिने CSV</button>
           <button type="button" class="btn btn-pri btn-sm" onclick="syncContactsFromTdsCloud()" title="TDS प्रणालीमधून सर्व कर्मचाऱ्यांचे नसलेले PAN, आधार, मोबाईल व पदनाम आपोआप भरा">🔄 TDS मधून PAN/Mob</button>
+          <button type="button" class="btn btn-sm" onclick="openMonthMgrModal()" title="सेव्ह असलेले सर्व महिने पहा व नको असलेले महिने डिलीट करा">📋 महिने पहा / डिलीट</button>
           <button class="btn btn-danger btn-sm" onclick="deleteCurrentMonth()">🗑 हा महिना हटवा</button>
         </div>
       </div>
@@ -3519,6 +3532,82 @@ function moveEmp(idx, dir) {
   rec.employees[idx] = rec.employees[target];
   rec.employees[target] = tmp;
   saveState();
+  renderCurrentTab();
+}
+
+function openMonthMgrModal() {
+  const m = document.getElementById('monthMgrModal');
+  if (!m) return;
+  renderMonthMgrList();
+  m.style.display = 'flex';
+  m.classList.add('open');
+}
+function closeMonthMgrModal() {
+  const m = document.getElementById('monthMgrModal');
+  if (m) { m.style.display = 'none'; m.classList.remove('open'); }
+}
+function renderMonthMgrList() {
+  const box = document.getElementById('monthMgrList');
+  if (!box) return;
+  const school = getActiveSchool();
+  const rows = Object.entries(appState.records || {})
+    .filter(([k]) => k.startsWith(school.id + '|'))
+    .map(([key, rec]) => {
+      const p = key.split('|');
+      const dept = p[1] || '', ym = p[2] || '';
+      const emps = Array.isArray(rec && rec.employees) ? rec.employees : [];
+      let totDed = 0, totIt = 0;
+      emps.forEach(e => { totDed += calcEmpTotal(e, rec); totIt += num(e.incomeTax); });
+      const dObj = getSchoolDepts(school).find(d => d.id === dept);
+      const dLab = dObj ? dObj.nameMr : (dept === 'sec' ? 'माध्यमिक' : dept === 'jr' ? 'ज्यु. कॉलेज' : dept);
+      const yp = ym.split('-');
+      const mObj = MONTHS_MR.find(x => x.idx === Number(yp[1]));
+      const mLab = (mObj ? mObj.name : yp[1]) + ' ' + yp[0];
+      return { key, dept, dLab, ym, mLab, cnt: emps.length, totDed, totIt };
+    })
+    .sort((a,b) => (b.ym + b.dept).localeCompare(a.ym + a.dept));
+  if (!rows.length) {
+    box.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;">कोणताही महिना सेव्ह नाही.</div>';
+    return;
+  }
+  const f = v => Math.round(num(v)).toLocaleString('en-IN');
+  box.innerHTML = `<table class="edit-tbl" style="width:100%;font-size:12.5px">
+    <thead><tr><th>अ.क्र.</th><th>महिना</th><th>विभाग</th><th>कर्मचारी</th><th>एकूण कपात ₹</th><th>IT ₹</th><th>कृती</th></tr></thead>
+    <tbody>${rows.map((r,i)=>`<tr><td>${i+1}</td><td style="text-align:left"><b>${esc(r.mLab)}</b></td><td>${esc(r.dLab)}</td><td>${r.cnt}</td><td style="text-align:right">${f(r.totDed)}</td><td style="text-align:right">${f(r.totIt)}</td><td style="white-space:nowrap"><button type="button" class="btn btn-sm" onclick="jumpToSavedMonth('${esc(r.key)}')">उघडा</button> <button type="button" class="btn btn-danger btn-sm" onclick="deleteSavedMonthByKey('${esc(r.key)}')">🗑 डिलीट</button></td></tr>`).join('')}</tbody>
+  </table>`;
+}
+function jumpToSavedMonth(key) {
+  const p = key.split('|');
+  if (p.length < 3) return;
+  const yp = p[2].split('-');
+  appState.activeDept = p[1];
+  appState.activeYear = Number(yp[0]);
+  appState.activeMonth = Number(yp[1]);
+  closeMonthMgrModal();
+  saveState();
+  renderCurrentTab();
+}
+function deleteSavedMonthByKey(key) {
+  const school = getActiveSchool();
+  const keys = Object.keys(appState.records || {}).filter(k => k.startsWith(school.id + '|'));
+  if (keys.length <= 1) { alert('किमान एका महिन्याची यादी ठेवणे आवश्यक आहे.'); return; }
+  const p = key.split('|');
+  const yp = (p[2]||'').split('-');
+  const mObj = MONTHS_MR.find(x => x.idx === Number(yp[1]));
+  const lbl = (mObj ? mObj.name : yp[1]) + ' ' + yp[0] + ' (' + p[1] + ')';
+  if (!confirm('⚠️ "' + lbl + '" चा डेटा कायमचा डिलीट करायचा का?\n(इतर भरलेले महिने सुरक्षित राहतील!)')) return;
+  delete appState.records[key];
+  const curKey = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
+  if (curKey === key) {
+    const rest = Object.keys(appState.records).filter(k => k.startsWith(school.id + '|')).sort().reverse();
+    if (rest.length) {
+      const rp = rest[0].split('|');
+      const ryp = rp[2].split('-');
+      appState.activeDept = rp[1]; appState.activeYear = Number(ryp[0]); appState.activeMonth = Number(ryp[1]);
+    }
+  }
+  saveState();
+  renderMonthMgrList();
   renderCurrentTab();
 }
 
