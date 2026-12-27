@@ -66,7 +66,11 @@
   .kpi .kv{font-size:17px;font-weight:800;color:#0f172a;margin-top:2px;font-variant-numeric:tabular-nums;}
   .tbl-wrap{overflow-x:auto;}
   table{width:100%;border-collapse:collapse;font-size:12px;}
-  .annual-table{table-layout:auto;}
+  .annual-table{table-layout:auto;font-size:8px}
+  .annual-table th,.annual-table td{white-space:normal;overflow-wrap:anywhere;padding:2px 3px;min-width:25px}
+  .annual-table th{font-size:7px;line-height:1.15}
+  .annual-table td{font-size:7px}
+  .annual-table th.serial,.annual-table td.serial{width:22px;text-align:center}
   .annual-table th,.annual-table td{white-space:normal;overflow-wrap:anywhere;}
   .annual-table th.serial,.annual-table td.serial{width:30px;text-align:center;}
   .annual-summary tr.sum-strong td{font-weight:800;background:#f1f5f9;}
@@ -262,14 +266,16 @@
     const months = Array.isArray(p.months) ? p.months : [];
     const t = p.totals || {};
     const allCols = [
-      ['basic','मूळ वेतन'], ['daAmt','महागाई भत्ता'], ['hraAmt','घरभाडे भत्ता'], ['taAmt','वाहन / प्रवास भत्ता'],
-      ['npsGovtAmt','शासन NPS'], ['otherAllow','इतर जमा / फरक'], ['gross','एकूण पगार (₹)',true],
+      ['basic','मूळ वेतन'], ['daAmt','DA'], ['daArr','DA ARR'], ['hraAmt','HRA'], ['hraArr','HRA ARR'],
+      ['taAmt','VA / TA'], ['npsGovtAmt','NPS जमा'], ['otherAllow','इतर जमा'], ['gross','एकूण जमा'],
+      ['tdsPf','PF'], ['tdsPt','PT'], ['tdsNps14','NPS 14%'], ['tdsNps10','NPS 10%'],
+      ['tdsKn','K.N.'], ['tdsOther','इतर शासकीय कपात'], ['tdsIncomeTax','आयकर'], ['tdsTotalDed','शासकीय एकूण कपात'],
       ['fixedDeposit','कायम ठेव'], ['loan1','जामीनकी १'], ['loan2','जामीनकी २'], ['loan5','जामीनकी ५'],
       ['vehicleLoan','वाहन कर्ज'], ['homeLoan','गृह कर्ज'], ['saving','बचत ठेव'],
-      ['rayatBank','रयत बँक एकूण',true], ['krutadnyata','कृतज्ञता'], ['special','विशेष निधी'],
-      ['npsEmp10','NPS १०%'], ['incomeTax','इन्कमटॅक्स (IT)'], ['totalDed','एकूण कपात',true], ['netPay','निव्वळ पगार',true]
+      ['rayatBank','रयत बँक एकूण'], ['krutadnyata','कृतज्ञता'], ['special','विशेष निधी'],
+      ['npsEmp10','NPS १०%'], ['incomeTax','इन्कमटॅक्स (इतर)'], ['totalDed','इतर एकूण कपात'], ['netPay','निव्वळ पगार']
     ];
-    const cols = allCols.filter(([k,,always]) => always || num(t[k]) > 0 || months.some(m => num(m[k]) > 0));
+    const cols = allCols;
     const rows = months.map((m,i) => `<tr><td class="serial">${i+1}</td><td class="l">${esc(m.labelMr || m.ymKey || '')}</td>${cols.map(([k,,b]) => `<td>${b?'<b>'+fmt(m[k])+'</b>':fmt(m[k])}</td>`).join('')}</tr>`).join('');
     const sumRow = (label,value,bold=false) => `<tr${bold?' class="sum-strong"':''}><td>${label}</td><td>₹ ${fmt(value)}</td></tr>`;
     $('repCard').innerHTML = `
