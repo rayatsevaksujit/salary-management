@@ -5657,22 +5657,64 @@ async function publishStaffSlipsToCloud() {
   const docRef = SAL_CLOUD.db.collection('portalData').doc('staffSlips_' + u);
   const slipsCol = docRef.collection('slips');
   const staffList = [];
-
+  let tdsByPan = {};
   try {
+    const tdsSnap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + u).get();
+    if (tdsSnap.exists) {
+      const td = tdsSnap.data() || {};
+      const tdsState = typeof td.dataJson === 'string' ? JSON.parse(td.dataJson) : null;
+      const allTdsEmps = [];
+      if (tdsState) {
+        if (Array.isArray(tdsState.emps)) allTdsEmps.push(...tdsState.emps);
+        Object.values(tdsState.departments || {}).forEach(dep => { if (dep && Array.isArray(dep.emps)) allTdsEmps.push(...dep.emps); });
+      }
+      allTdsEmps.forEach(te => {
+        const panKey = normalizePan(te.pan);
+        if (panKey && panKey.length >= 5 && Array.isArray(te.rows)) tdsByPan[panKey] = te;
+      });
+    }
     for (let i = 0; i < withPan.length; i++) {
       const g = withPan[i];
       const safeId = 'emp_' + (i + 1) + '_' + String(g.memNo && g.memNo !== '0' ? g.memNo : i + 1).replace(/[^a-zA-Z0-9_-]/g, '');
+      const tdsEmp = tdsByPan[normalizePan(g.pan)] || null;
+      const tdsMonthIndex = {'03':0,'04':1,'05':2,'06':4,'07':5,'08':6,'09':8,'10':9,'11':10,'12':12,'01':13,'02':14};
+      const readTds = (ymKey) => {
+        const mm = String(ymKey || '').slice(5,7);
+        const ri = tdsMonthIndex[mm];
+        return tdsEmp && Number.isInteger(ri) ? (tdsEmp.rows[ri] || {}) : {};
+      };
       const monthRows = (Array.isArray(g.months) ? g.months : slots.map((sl, si) => g.months && (g.months[si] || g.months[sl.ymKey])))
         .filter(m => m && m.hasData)
-        .map(m => ({
-          labelMr: m.labelMr, ymKey: m.ymKey, basic: m.basic, daAmt: m.daAmt || 0, hraAmt: m.hraAmt || 0,
-          taAmt: m.taAmt || 0, npsGovtAmt: m.npsGovtAmt || 0, otherAllow: m.otherAllow || 0,
-          npsEmp10: m.npsEmp10 || 0, gross: m.gross,
-          fixedDeposit: m.fixedDeposit, loan1: m.loan1, loan2: m.loan2, loan5: m.loan5,
-          vehicleLoan: m.vehicleLoan, homeLoan: m.homeLoan, saving: m.saving,
-          rayatBank: m.rayatBank, krutadnyata: m.krutadnyata, special: m.special,
-          incomeTax: m.incomeTax, totalDed: m.totalDed, netPay: m.netPay
-        }));
+        .map(m => {
+          const tr = readTds(m.ymKey);
+          return {
+            labelMr: m.labelMr, ymKey: m.ymKey,
+            basic: m.basic || tr.pay || 0, daAmt: m.daAmt || tr.da || 0, daArr: tr.daa || 0,
+            hraAmt: m.hraAmt || tr.hra || 0, hraArr: tr.hraa || 0,
+            taAmt: m.taAmt || tr.ta || 0, npsGovtAmt: m.npsGovtAmt || tr.nps || 0,
+            otherAllow: m.otherAllow || 0, gross: m.gross || tr.g || 0,
+            tdsPf: tr.pf || 0, tdsPt: tr.pt || 0, tdsNps14: tr.n14 || 0,
+            tdsNps10: tr.n10 || 0, tdsKn: tr.kn || 0, tdsOther: tr.oth || 0,
+            tdsIncomeTax: tr.it || 0, tdsTotalDed: tr.d || 0,
+            npsEmp10: m.npsEmp10 || 0,
+            fixedDeposit: m.fixedDeposit, loan1: m.loan1, loan2: m.loan2, loan5: m.loan5,
+            vehicleLoan: m.vehicleLoan, homeLoan: m.homeLoan, saving: m.saving,
+            rayatBank: m.rayatBank, krutadnyata: m.krutadnyata, special: m.special,
+            incomeTax: m.incomeTax, totalDed: m.totalDed, netPay: m.netPay
+          };
+        });
+      if (tdsEmp) {
+        const suppRows = [{i:3,label:'पूरक बिल १'},{i:7,label:'पूरक बिल २'},{i:11,label:'पूरक बिल ३'},{i:15,label:'पूरक बिल ४'}];
+        suppRows.forEach(x => {
+          const r = tdsEmp.rows[x.i] || {};
+          if (['pay','da','daa','nps','hra','hraa','ta','pf','pt','n14','n10','kn','oth','it','g','d'].some(k => Number(r[k]) > 0)) {
+            monthRows.push({labelMr:x.label,ymKey:'SUPP-'+x.i,basic:r.pay||0,daAmt:r.da||0,daArr:r.daa||0,
+              hraAmt:r.hra||0,hraArr:r.hraa||0,taAmt:r.ta||0,npsGovtAmt:r.nps||0,gross:r.g||0,
+              tdsPf:r.pf||0,tdsPt:r.pt||0,tdsNps14:r.n14||0,tdsNps10:r.n10||0,
+              tdsKn:r.kn||0,tdsOther:r.oth||0,tdsIncomeTax:r.it||0,tdsTotalDed:r.d||0});
+          }
+        });
+      }
       const payload = {
         schoolName, schoolSansthaMr: school.sansthaMr || 'रयत शिक्षण संस्थेचे,',
         schoolNameMr: school.nameMr || school.nameEn || SAL_CLOUD.name || u,
