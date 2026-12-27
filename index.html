@@ -5159,6 +5159,140 @@ function renderPortalScreen() {
     </div>`;
 }
 
+function printAnnualCombinedDeductions() {
+  const school = getActiveSchool();
+  const opts = getAnnualOpts();
+  const startYr = getEffectiveAnnualStartYear(opts);
+  const slots = getAnnualSlots(opts.periodMode, startYr);
+  const { groups, periodTitleMr } = collectAnnualEmployees(school, slots, opts.deptScope);
+  if (!groups.length) {
+    alert('या वर्षासाठी कर्मचाऱ्यांचा कोणताही डेटा उपलब्ध नाही.');
+    return;
+  }
+  const f = v => num(v) ? Math.round(num(v)).toLocaleString('en-IN') : '-';
+  const makeTbl = (title, getter) => {
+    const mTots = slots.map(() => 0);
+    let gTot = 0;
+    const rows = groups.map((g, idx) => {
+      let rt = 0;
+      const tds = slots.map((sl, si) => {
+        const m = g.months && g.months[sl.ymKey] ? g.months[sl.ymKey] : {};
+        const v = Math.round(num(getter(m)));
+        mTots[si] += v;
+        rt += v;
+        return `<td class="n">${f(v)}</td>`;
+      }).join('');
+      gTot += rt;
+      return `<tr><td>${idx+1}</td><td class="l"><b>${esc(g.nameMr || g.nameEn || '')}</b>${g.nameEn && g.nameMr ? `<br><span class="sub">${esc(g.nameEn)}</span>` : ''}</td><td class="en">${esc(g.pan || '')}</td>${tds}<td class="n"><b>${f(rt)}</b></td></tr>`;
+    }).join('');
+    const ths = slots.map(sl => `<th>${esc(sl.labelMr || sl.ymKey)}</th>`).join('');
+    return `<section class="blk">
+      <div class="hd"><div class="sch">${esc((school.sansthaMr ? school.sansthaMr + ' ' : '') + (school.nameMr || school.nameEn || ''))}</div>
+      <div class="ttl">${title} — ${esc(periodTitleMr || (startYr + '-' + String(startYr+1).slice(-2)))}</div></div>
+      <table>
+        <thead><tr><th>अ.क्र.</th><th class="l">कर्मचाऱ्याचे नाव</th><th>PAN</th>${ths}<th>एकूण</th></tr></thead>
+        <tbody>${rows}<tr class="tot"><td colspan="3" class="l">एकूण बेरीज</td>${mTots.map(v=>`<td class="n">${f(v)}</td>`).join('')}<td class="n">${f(gTot)}</td></tr></tbody>
+      </table>
+      <div class="sig"><span>तयार करणार (लिपिक)</span><span>तपासणीस / मुख्याध्यापक</span></div>
+    </section>`;
+  };
+  const html = `<!DOCTYPE html><html lang="mr"><head><meta charset="utf-8"><title>एकत्रित वार्षिक कपात प्रिंट</title>
+  <style>
+    @page{size:A4 landscape;margin:8mm}
+    body{font-family:"Noto Sans Devanagari",system-ui,Arial,sans-serif;color:#111;margin:0;padding:10px;background:#f8fafc}
+    .bar{display:flex;gap:8px;justify-content:flex-end;margin-bottom:10px}
+    .bar button{padding:7px 14px;border:none;border-radius:7px;background:#1e3a8a;color:#fff;font-weight:700;cursor:pointer}
+    .blk{background:#fff;padding:10px;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:14px;page-break-after:always;break-after:page}
+    .blk:last-child{page-break-after:auto;break-after:auto}
+    .hd{text-align:center;margin-bottom:6px}.sch{font-size:15px;font-weight:800}.ttl{font-size:12.5px;font-weight:700;color:#1e3a8a}
+    table{width:100%;border-collapse:collapse;font-size:10px}
+    th,td{border:1px solid #334155;padding:3px 4px;vertical-align:middle}
+    thead th{background:#e2e8f0!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .l{text-align:left}.n{text-align:right;font-variant-numeric:tabular-nums}.en{font-size:9px;text-align:center}
+    .sub{font-size:8.5px;color:#475569}.tot td{background:#f1f5f9!important;font-weight:800;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .sig{display:flex;justify-content:space-between;margin-top:26px;font-size:11px;font-weight:700;padding:0 20px}
+    @media print{body{background:#fff;padding:0}.bar{display:none!important}.blk{border:0;padding:0;margin:0}}
+  </style></head><body>
+  <div class="bar"><button onclick="window.print()">🖨️ प्रिंट काढा (A4 Landscape)</button><button style="background:#475569" onclick="window.close()">बंद करा</button></div>
+  ${makeTbl('वार्षिक कृतज्ञता निधी (K.Nidhi) तक्ता', m => m.krutadnyata)}
+  ${makeTbl('वार्षिक प्राप्तिकर (Income Tax / TDS) तक्ता', m => m.incomeTax)}
+  ${makeTbl('वार्षिक एकूण इतर कपात (शालार्थ NGR ताळमेळ — Income Tax वगळून)', m => num(m.rayatBank) + num(m.krutadnyata) + num(m.special))}
+  </body></html>`;
+  const w = window.open('', '_blank');
+  if (!w) { alert('कृपया Pop-up ला परवानगी द्या आणि पुन्हा प्रयत्न करा.'); return; }
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+async function syncContactsFromTdsCloud() {
+  if (typeof SAL_CLOUD === 'undefined' || !SAL_CLOUD.user || !SAL_CLOUD.db) {
+    alert('Firebase कनेक्ट नाही. कृपया शाळा लॉगिन पोर्टलवरून लॉगिन करा.');
+    return;
+  }
+  const normPan = v => String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'').trim();
+  const digits = v => String(v||'').replace(/\D/g,'');
+  const normMob = v => { const d = digits(v); return d.length >= 10 ? d.slice(-10) : d; };
+  const normNm = v => String(v||'').toUpperCase().replace(/^(?:SHRI|SMT|MRS|MR|MS|MISS|DR|KU|PROF)\.?\s+/g,'').replace(/[.,]/g,' ').replace(/\s+/g,' ').trim();
+  try {
+    const snap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + SAL_CLOUD.user).get();
+    if (!snap.exists) {
+      alert('या शाळेसाठी Firebase मध्ये TDS डेटा (tdsData_' + SAL_CLOUD.user + ') अजून सापडला नाही.');
+      return;
+    }
+    const raw = (snap.data() || {}).dataJson;
+    const tds = typeof raw === 'string' ? JSON.parse(raw) : null;
+    if (!tds) throw new Error('TDS डेटा वाचता आला नाही.');
+    const tdsEmps = [];
+    if (tds.departments && typeof tds.departments === 'object') {
+      Object.values(tds.departments).forEach(d => { if (d && Array.isArray(d.emps)) tdsEmps.push(...d.emps); });
+    } else if (Array.isArray(tds.emps)) {
+      tdsEmps.push(...tds.emps);
+    }
+    if (!tdsEmps.length) { alert('TDS मध्ये अद्याप कोणतेही कर्मचारी नाहीत.'); return; }
+    const findTds = se => {
+      const sp = normPan(se.pan), sa = digits(se.aadhaar), sm = normMob(se.mobile), sn = normNm(se.nameEn || '');
+      if (sp.length >= 5) { const h = tdsEmps.find(t => normPan(t.pan) === sp); if (h) return h; }
+      if (sa.length >= 8) { const h = tdsEmps.find(t => digits(t.aad) === sa); if (h) return h; }
+      if (sm.length === 10) { const h = tdsEmps.find(t => normMob(t.mob) === sm); if (h) return h; }
+      if (sn.length >= 4) {
+        const ex = tdsEmps.filter(t => normNm(t.n) === sn);
+        if (ex.length === 1) return ex[0];
+        const parts = sn.split(' ').filter(Boolean);
+        if (parts.length >= 2) {
+          const f = parts[0], l = parts[parts.length-1];
+          const fz = tdsEmps.filter(t => { const en = normNm(t.n); return en.includes(f) && en.includes(l); });
+          if (fz.length === 1) return fz[0];
+        }
+      }
+      return null;
+    };
+    const school = getActiveSchool();
+    let panCnt = 0, mobCnt = 0, aadCnt = 0, stillMissing = new Set();
+    Object.entries(appState.records || {}).forEach(([k, rec]) => {
+      if (!k.startsWith(school.id + '|')) return;
+      (rec && Array.isArray(rec.employees) ? rec.employees : []).forEach(se => {
+        const t = findTds(se);
+        if (t) {
+          if (!normPan(se.pan) && normPan(t.pan)) { se.pan = normPan(t.pan); panCnt++; }
+          if (!digits(se.aadhaar) && digits(t.aad)) { se.aadhaar = digits(t.aad); aadCnt++; }
+          if (!normMob(se.mobile) && normMob(t.mob)) { se.mobile = normMob(t.mob); mobCnt++; }
+        }
+        if (!normPan(se.pan) || !normMob(se.mobile)) {
+          stillMissing.add((se.nameMr || se.nameEn || 'अज्ञात') + ' (' + [!normPan(se.pan)?'PAN':'', !normMob(se.mobile)?'Mob':''].filter(Boolean).join('/') + ')');
+        }
+      });
+    });
+    saveState();
+    renderCurrentTab();
+    const lines = ['✅ TDS मधून संपर्क अद्ययावत झाले!', 'PAN जोडले: ' + panCnt + ' | आधार जोडले: ' + aadCnt + ' | मोबाईल जोडले: ' + mobCnt];
+    if (stillMissing.size) {
+      lines.push('\n⚠️ अजूनही माहिती अपूर्ण असलेले कर्मचारी (' + stillMissing.size + '):\n- ' + Array.from(stillMissing).slice(0, 15).join('\n- '));
+    }
+    alert(lines.join('\n'));
+  } catch (e) {
+    alert('❌ TDS संपर्क आणताना त्रुटी: ' + ((e && e.message) || e));
+  }
+}
+
 function renderAnnualTab(school, rec) {
   const opts = getAnnualOpts();
   const startYr = getEffectiveAnnualStartYear(opts);
@@ -5209,6 +5343,8 @@ function renderAnnualTab(school, rec) {
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn btn-sm" onclick="openPrintModal()">⚙️ प्रिंट सेटअप</button>
         <button class="btn btn-sm" onclick="exportAnnualSummaryCSV()">📥 वार्षिक सारांश CSV</button>
+        <button class="btn btn-pri btn-sm" onclick="printAnnualCombinedDeductions()" title="सर्व कर्मचाऱ्यांचे K.Nidhi, Income Tax व एकूण इतर कपात — मार्च ते फेब्रुवारी एकाच प्रिंटमध्ये">🖨️ एकत्रित वार्षिक कपात प्रिंट</button>
+        <button class="btn btn-acc btn-sm" onclick="syncContactsFromTdsCloud()" title="TDS प्रणालीमधून नसलेले PAN, आधार व मोबाईल क्रमांक आपोआप भरा">🔄 TDS मधून PAN/Mob आणा</button>
         <button class="btn btn-sm" onclick="exportAllMonthsCSV()">📥 सर्व महिने CSV</button>
         <button class="btn btn-acc btn-sm" onclick="openStaffKioskPortal()" title="याच संगणकावर सेवकांसाठी PAN पासवर्ड लॉगिन स्क्रीन उघडा">🔐 सेवक लॉगिन पोर्टल</button>
         <button class="btn btn-pri btn-sm" onclick="downloadAllStaffPortalHTML()" title="सर्व सेवकांना WhatsApp वर शेअर करता येणारी PAN-संरक्षित पोर्टल HTML फाईल डाउनलोड करा">📩 सर्व सेवक पोर्टल (.html)</button>
