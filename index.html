@@ -116,6 +116,8 @@ button, select, input, textarea {
   border-color: rgba(255,255,255,0.35);
 }
 .btn-ghost:hover { background: rgba(255,255,255,0.24); }
+#settingsModal .btn-ghost { background: #e2e8f0; color: #0f172a; border-color: #cbd5e1; }
+#settingsModal .btn-ghost:hover { background: #cbd5e1; }
 .btn-warn {
   background: var(--warn-soft);
   color: var(--warn);
@@ -3545,7 +3547,7 @@ function renderMonthMgrList() {
       const dLab = dObj ? dObj.nameMr : (dept === 'sec' ? 'माध्यमिक' : dept === 'jr' ? 'ज्यु. कॉलेज' : dept);
       const yp = ym.split('-');
       const mObj = MONTHS_MR.find(x => x.idx === Number(yp[1]));
-      const mLab = (mObj ? mObj.name : yp[1]) + ' ' + yp[0];
+      const mLab = (mObj ? mObj.mr : yp[1]) + ' ' + yp[0];
       return { key, dept, dLab, ym, mLab, cnt: emps.length, totDed, totIt };
     })
     .sort((a,b) => (b.ym + b.dept).localeCompare(a.ym + a.dept));
@@ -3577,7 +3579,7 @@ function deleteSavedMonthByKey(key) {
   const p = key.split('|');
   const yp = (p[2]||'').split('-');
   const mObj = MONTHS_MR.find(x => x.idx === Number(yp[1]));
-  const lbl = (mObj ? mObj.name : yp[1]) + ' ' + yp[0] + ' (' + p[1] + ')';
+  const lbl = (mObj ? mObj.mr : yp[1]) + ' ' + yp[0] + ' (' + p[1] + ')';
   if (!confirm('⚠️ "' + lbl + '" चा डेटा कायमचा डिलीट करायचा का?\n(इतर भरलेले महिने सुरक्षित राहतील!)')) return;
   delete appState.records[key];
   const curKey = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
@@ -3953,7 +3955,7 @@ function renderSettingsModalContent() {
           </select>
         </div>
         <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-sm btn-pri" onclick="promptAddNewSchool()">+ नवीन शाळा जोडा</button>
+          
           ${appState.schools.length > 1 ? `<button type="button" class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="deleteCurrentSchool()">🗑️ ही शाळा हटवा</button>` : ""}
         </div>
       </div>
@@ -4132,6 +4134,8 @@ function onSchoolSelectInModal(schoolId) {
 }
 
 function promptAddNewSchool() {
+  alert("नवीन शाळा जोडण्याचे काम मुख्य शाळा लॉगिन पोर्टल (Admin पॅनल) मधून करा.");
+  return;
   const name = prompt("नवीन शाळेचे नाव (मराठीत) प्रविष्ट करा:\nउदा. न्यू हायस्कूल व ज्युनिअर कॉलेज, सांगली");
   if (!name || !name.trim()) return;
   const nameTrim = name.trim();
