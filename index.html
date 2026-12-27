@@ -5674,7 +5674,10 @@ async function publishStaffSlipsToCloud() {
           incomeTax: m.incomeTax, totalDed: m.totalDed, netPay: m.netPay
         }));
       const payload = {
-        schoolName, periodTitle, publishedAt: pubAt,
+        schoolName, schoolSansthaMr: school.sansthaMr || 'रयत शिक्षण संस्थेचे,',
+        schoolNameMr: school.nameMr || school.nameEn || SAL_CLOUD.name || u,
+        schoolAddressMr: school.addressMr || '',
+        periodTitle, publishedAt: pubAt,
         nameMr: g.nameMr || '', nameEn: g.nameEn || '', desigMr: g.desigMr || '',
         memNo: g.memNo || '', pan: normalizePan(g.pan),
         months: monthRows, totals: g.totals || {}
