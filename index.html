@@ -5606,6 +5606,101 @@ function renderPortalScreen() {
     </div>`;
 }
 
+function bytesToB64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+async function encryptSlipAesGcm(obj, pan) {
+  const np = normalizePan(pan);
+  if (np.length < 5) throw new Error('PAN आवश्यक आहे');
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(np), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMat,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt']
+  );
+  const plainBytes = new TextEncoder().encode(JSON.stringify(obj));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes));
+  return JSON.stringify({ v: 2, salt: bytesToB64(salt), iv: bytesToB64(iv), ct: bytesToB64(ct) });
+}
+async function publishStaffSlipsToCloud() {
+  if (typeof SAL_CLOUD === 'undefined' || !SAL_CLOUD.user || !SAL_CLOUD.db) {
+    alert('Firebase कनेक्ट नाही. कृपया शाळा लॉगिन पोर्टलवरून लॉगिन करा.');
+    return;
+  }
+  const school = getActiveSchool();
+  const opts = getAnnualOpts();
+  const startYr = getEffectiveAnnualStartYear(opts);
+  const slots = getAnnualSlots(opts.periodMode, startYr);
+  const { groups, periodTitleMr } = collectAnnualEmployees(school, slots, opts.deptScope);
+  const withPan = groups.filter(g => normalizePan(g.pan).length >= 5);
+  const skipped = groups.length - withPan.length;
+  if (!withPan.length) {
+    alert('⚠️ कोणत्याही सेवकाचा PAN नंबर भरलेला नाही. आधी PAN भरा!');
+    return;
+  }
+  if (!confirm(
+    '📤 एकूण ' + withPan.length + ' शिक्षकांची सुरक्षित (PAN-लॉक) छोटी लिंक तयार करून Firebase वर Publish करायची का?'
+    + (skipped ? '\n(PAN नसलेले ' + skipped + ' सेवक वगळले जातील.)' : '')
+    + '\n\nप्रत्येक शिक्षकाचा डेटा त्याच्या PAN ने एन्क्रिप्ट (AES-256) होऊनच सेव्ह होईल!'
+  )) return;
+
+  const u = SAL_CLOUD.user;
+  const schoolName = String((school.sansthaMr ? school.sansthaMr + ' ' : '') + (school.nameMr || school.nameEn || SAL_CLOUD.name || u)).trim().slice(0, 200);
+  const periodTitle = String(periodTitleMr || (startYr + '-' + String(startYr+1).slice(-2))).trim().slice(0, 120);
+  const pubAt = new Date().toLocaleDateString('en-IN');
+  const docRef = SAL_CLOUD.db.collection('portalData').doc('staffSlips_' + u);
+  const slipsCol = docRef.collection('slips');
+  const staffList = [];
+
+  try {
+    for (let i = 0; i < withPan.length; i++) {
+      const g = withPan[i];
+      const safeId = 'emp_' + (i + 1) + '_' + String(g.memNo && g.memNo !== '0' ? g.memNo : i + 1).replace(/[^a-zA-Z0-9_-]/g, '');
+      const monthRows = slots
+        .map(sl => (g.months && g.months[sl.ymKey]) ? g.months[sl.ymKey] : null)
+        .filter(m => m && m.hasData)
+        .map(m => ({
+          labelMr: m.labelMr, ymKey: m.ymKey, basic: m.basic, gross: m.gross,
+          fixedDeposit: m.fixedDeposit, loan1: m.loan1, loan2: m.loan2, loan5: m.loan5,
+          vehicleLoan: m.vehicleLoan, homeLoan: m.homeLoan, saving: m.saving,
+          rayatBank: m.rayatBank, krutadnyata: m.krutadnyata, special: m.special,
+          incomeTax: m.incomeTax, totalDed: m.totalDed, netPay: m.netPay
+        }));
+      const payload = {
+        schoolName, periodTitle, publishedAt: pubAt,
+        nameMr: g.nameMr || '', nameEn: g.nameEn || '', desigMr: g.desigMr || '',
+        memNo: g.memNo || '', pan: normalizePan(g.pan),
+        months: monthRows, totals: g.totals || {}
+      };
+      const cipher = await encryptSlipAesGcm(payload, g.pan);
+      await slipsCol.doc(safeId).set({
+        username: u,
+        cipher,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+      staffList.push({ id: safeId, nameMr: g.nameMr || '', nameEn: g.nameEn || '', desigMr: g.desigMr || '' });
+    }
+    await docRef.set({
+      username: u,
+      schoolName,
+      periodTitle,
+      staffListJson: JSON.stringify(staffList),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    const shortUrl = 'https://rayatsevaksujit.github.io/salary-management/staff.html?s=' + encodeURIComponent(u);
+    try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(shortUrl); } catch (_) {}
+    prompt('✅ छोटी सेवक पोर्टल लिंक तयार व कॉपी झाली! (' + withPan.length + ' शिक्षक)\n\nही छोटी लिंक शिक्षकांना WhatsApp वर पाठवा:\n(त्यांनी फक्त नाव निवडून आपला PAN टाकायचा आहे!)', shortUrl);
+  } catch (e) {
+    alert('❌ Publish करताना त्रुटी: ' + ((e && e.message) || e) + '\n\n(कृपया नवीन firestore.rules Publish केल्याची खात्री करा!)');
+  }
+}
+
 function printAnnualCombinedDeductions() {
   const school = getActiveSchool();
   const opts = getAnnualOpts();
@@ -5765,6 +5860,7 @@ function renderAnnualTab(school, rec) {
         <button class="btn btn-acc btn-sm" onclick="syncContactsFromTdsCloud()" title="TDS प्रणालीमधून नसलेले PAN, आधार व मोबाईल क्रमांक आपोआप भरा">🔄 TDS मधून PAN/Mob आणा</button>
         <button class="btn btn-sm" onclick="exportAllMonthsCSV()">📥 सर्व महिने CSV</button>
         <button class="btn btn-acc btn-sm" onclick="openStaffKioskPortal()" title="याच संगणकावर सेवकांसाठी PAN पासवर्ड लॉगिन स्क्रीन उघडा">🔐 सेवक लॉगिन पोर्टल</button>
+        <button type="button" class="btn btn-pri btn-sm" style="background:#15803d;" onclick="publishStaffSlipsToCloud()" title="छोटी WhatsApp लिंक तयार करा — शिक्षक फक्त नाव निवडून PAN ने स्वतःचे विवरण पाहतील!">📤 छोटी सेवक लिंक Publish करा</button>
         <button class="btn btn-pri btn-sm" onclick="downloadAllStaffPortalHTML()" title="सर्व सेवकांना WhatsApp वर शेअर करता येणारी PAN-संरक्षित पोर्टल HTML फाईल डाउनलोड करा">📩 सर्व सेवक पोर्टल (.html)</button>
       </div>
     </div>`;
