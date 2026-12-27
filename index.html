@@ -5659,20 +5659,53 @@ async function publishStaffSlipsToCloud() {
   const staffList = [];
   let tdsByPan = {};
   let tdsReadWarning = '';
+  let tdsMatchStats = { matched: 0, nameMismatch: 0, ambiguous: 0, missing: 0 };
+  const normTdsName = v => String(v || '').toUpperCase()
+    .replace(/^(?:SHRI|SMT|MRS|MR|MS|MISS|DR|KU|PROF)\\.?\\s+/g, '')
+    .replace(/[.,]/g, ' ').replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\\s+/g, ' ').trim().split(' ').filter(Boolean).sort().join(' ');
+  const tdsEmpForStaff = g => {
+    const pan = normalizePan(g.pan);
+    if (!pan || pan.length !== 10) { tdsMatchStats.missing++; return null; }
+    const candidates = tdsByPan[pan] || [];
+    if (!candidates.length) { tdsMatchStats.missing++; return null; }
+    const staffName = normTdsName(g.nameEn || '');
+    if (!staffName) { tdsMatchStats.nameMismatch++; return null; }
+    const exact = candidates.filter(te => {
+      const tdsName = normTdsName(te.n || te.nameEn || '');
+      return tdsName && tdsName === staffName;
+    });
+    if (exact.length === 1) { tdsMatchStats.matched++; return exact[0]; }
+    if (exact.length > 1) { tdsMatchStats.ambiguous++; return null; }
+    tdsMatchStats.nameMismatch++;
+    return null;
+  };
   try {
     try {
       const tdsSnap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + u).get();
       if (tdsSnap.exists) {
         const td = tdsSnap.data() || {};
-        const tdsState = typeof td.dataJson === 'string' ? JSON.parse(td.dataJson) : null;
+        const rawTds = td.dataJson;
+        const tdsState = typeof rawTds === 'string' ? JSON.parse(rawTds) : (rawTds && typeof rawTds === 'object' ? rawTds : null);
         const allTdsEmps = [];
         if (tdsState) {
           if (Array.isArray(tdsState.emps)) allTdsEmps.push(...tdsState.emps);
           Object.values(tdsState.departments || {}).forEach(dep => { if (dep && Array.isArray(dep.emps)) allTdsEmps.push(...dep.emps); });
+          if (!allTdsEmps.length && tdsState.fyArchive && typeof tdsState.fyArchive === 'object') {
+            Object.keys(tdsState.fyArchive).sort().reverse().forEach(fy => {
+              const archived = tdsState.fyArchive[fy];
+              if (archived && archived.departments) Object.values(archived.departments).forEach(dep => {
+                if (dep && Array.isArray(dep.emps)) allTdsEmps.push(...dep.emps);
+              });
+            });
+          }
         }
         allTdsEmps.forEach(te => {
-          const panKey = normalizePan(te.pan);
-          if (panKey && panKey.length >= 5 && Array.isArray(te.rows)) tdsByPan[panKey] = te;
+          const panKey = normalizePan(te && te.pan);
+          if (panKey && panKey.length === 10 && Array.isArray(te.rows)) {
+            if (!tdsByPan[panKey]) tdsByPan[panKey] = [];
+            tdsByPan[panKey].push(te);
+          }
         });
       } else {
         tdsReadWarning = 'TDS Cloud मध्ये डेटा सापडला नाही';
@@ -5684,7 +5717,7 @@ async function publishStaffSlipsToCloud() {
     for (let i = 0; i < withPan.length; i++) {
       const g = withPan[i];
       const safeId = 'emp_' + (i + 1) + '_' + String(g.memNo && g.memNo !== '0' ? g.memNo : i + 1).replace(/[^a-zA-Z0-9_-]/g, '');
-      const tdsEmp = tdsByPan[normalizePan(g.pan)] || null;
+      const tdsEmp = tdsEmpForStaff(g);
       const tdsMonthIndex = {'03':0,'04':1,'05':2,'06':4,'07':5,'08':6,'09':8,'10':9,'11':10,'12':12,'01':13,'02':14};
       const readTds = (ymKey) => {
         const mm = String(ymKey || '').slice(5,7);
@@ -5752,7 +5785,8 @@ async function publishStaffSlipsToCloud() {
     });
     const shortUrl = 'https://rayatsevaksujit.github.io/salary-management/staff.html?s=' + encodeURIComponent(u);
     try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(shortUrl); } catch (_) {}
-    prompt('✅ छोटी सेवक पोर्टल लिंक तयार व कॉपी झाली! (' + withPan.length + ' शिक्षक)\n' + (Object.keys(tdsByPan).length ? '✓ TDS मधील मासिक जमा व शासकीय कपात जोडली आहे.\n' : '⚠ ' + (tdsReadWarning || 'TDS डेटा जुळला नाही') + ' — TDS कॉलम शून्य दाखवले जातील.\n') + '\nही छोटी लिंक शिक्षकांना WhatsApp वर पाठवा:', shortUrl);
+    const tdsSummary = tdsMatchStats.matched + ' सेवकांची TDS नोंद नाव + PAN पडताळून जुळली. नाव/PAN विसंगती: ' + tdsMatchStats.nameMismatch + ', संदिग्ध नोंदी: ' + tdsMatchStats.ambiguous + ', नोंद न सापडलेली: ' + tdsMatchStats.missing + '.';
+    prompt('✅ छोटी सेवक पोर्टल लिंक तयार व कॉपी झाली! (' + withPan.length + ' शिक्षक)\\n' + tdsSummary + '\\n' + (tdsMatchStats.matched ? '✓ जुळलेल्या सेवकांचा महिना-निहाय TDS डेटा जोडला आहे.\\n' : '⚠ कोणताही TDS कर्मचारी नाव + PAN दोन्ही तपासून जुळला नाही.\\n') + (tdsReadWarning ? tdsReadWarning + '\\n' : '') + '\\nही छोटी लिंक शिक्षकांना WhatsApp वर पाठवा:', shortUrl);
   } catch (e) {
     alert('❌ Publish करताना त्रुटी: ' + ((e && e.message) || e) + '\n\n(कृपया नवीन firestore.rules Publish केल्याची खात्री करा!)');
   }
