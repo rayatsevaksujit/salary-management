@@ -276,6 +276,8 @@
       ['npsEmp10','NPS १०%'], ['incomeTax','इन्कमटॅक्स (इतर)'], ['totalDed','इतर एकूण कपात'], ['netPay','निव्वळ पगार']
     ];
     const cols = allCols;
+    const annual = Object.assign({}, t);
+    allCols.forEach(([k]) => { annual[k] = months.reduce((sum, m) => sum + num(m[k]), 0); });
     const rows = months.map((m,i) => `<tr><td class="serial">${i+1}</td><td class="l">${esc(m.labelMr || m.ymKey || '')}</td>${cols.map(([k,,b]) => `<td>${b?'<b>'+fmt(m[k])+'</b>':fmt(m[k])}</td>`).join('')}</tr>`).join('');
     const sumRow = (label,value,bold=false) => `<tr${bold?' class="sum-strong"':''}><td>${label}</td><td>₹ ${fmt(value)}</td></tr>`;
     $('repCard').innerHTML = `
@@ -296,7 +298,7 @@
           <thead><tr><th class="serial">अ.क्र.</th><th class="l">माहे (महिना)</th>${cols.map(([,lbl]) => `<th>${lbl}</th>`).join('')}</tr></thead>
           <tbody>
             ${rows}
-            <tr class="tot"><td colspan="2" class="l">वार्षिक एकूण (${months.length} महिने)</td>${cols.map(([k]) => `<td>${fmt(t[k])}</td>`).join('')}</tr>
+            <tr class="tot"><td colspan="2" class="l">वार्षिक एकूण (${months.length} महिने)</td>${cols.map(([k]) => `<td>${fmt(annual[k])}</td>`).join('')}</tr>
           </tbody>
         </table>
       </div>
@@ -304,19 +306,19 @@
         <table class="annual-summary">
           <thead><tr><th>वार्षिक सारांश तपशील</th><th>रक्कम (₹)</th></tr></thead>
           <tbody>
-            ${sumRow('एकूण वार्षिक पगार (Gross)',t.gross)}
-            ${sumRow('एकूण रयत बँक कपात',t.rayatBank)}
-            ${sumRow('एकूण कृतज्ञता निधी',t.krutadnyata)}
-            ${num(t.special)>0?sumRow('एकूण विशेष निधी',t.special):''}
-            ${sumRow('एकूण इन्कमटॅक्स (आयकर) भरणा',t.incomeTax)}
-            ${sumRow('एकूण सर्व कपात',t.totalDed,true)}
-            ${sumRow('एकूण निव्वळ पगार (Net Pay)',t.netPay,true)}
+            ${sumRow('एकूण वार्षिक पगार (Gross)',annual.gross)}
+            ${sumRow('एकूण रयत बँक कपात',annual.rayatBank)}
+            ${sumRow('एकूण कृतज्ञता निधी',annual.krutadnyata)}
+            ${num(annual.special)>0?sumRow('एकूण विशेष निधी',annual.special):''}
+            ${sumRow('एकूण इन्कमटॅक्स (आयकर) भरणा',annual.incomeTax)}
+            ${sumRow('एकूण सर्व कपात',annual.totalDed,true)}
+            ${sumRow('एकूण निव्वळ पगार (Net Pay)',annual.netPay,true)}
           </tbody>
         </table>
         <div>
           <div class="words-box">
-            <div>वार्षिक पगार अक्षरी : ${numberToMarathiWords(t.gross)}</div>
-            <div>वार्षिक इन्कमटॅक्स अक्षरी : ${numberToMarathiWords(t.incomeTax)}</div>
+            <div>वार्षिक पगार अक्षरी : ${numberToMarathiWords(annual.gross)}</div>
+            <div>वार्षिक इन्कमटॅक्स अक्षरी : ${numberToMarathiWords(annual.incomeTax)}</div>
           </div>
           <div class="sign-box">मुख्याध्यापक<br><span class="sign-school">${esc(p.schoolNameMr || p.schoolName || '')}</span></div>
         </div>
