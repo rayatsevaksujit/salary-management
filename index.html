@@ -1881,51 +1881,33 @@ function makeRecordKey(schoolId, dept, year, month) {
 function getOrCreateCurrentRecord() {
   const key = makeRecordKey(appState.activeSchoolId, appState.activeDept, appState.activeYear, appState.activeMonth);
   if (!appState.records[key]) {
-    // Try finding latest existing record for same school & dept to auto-populate structure smoothly
-    const prefix = `${appState.activeSchoolId}|${appState.activeDept}|`;
-    const candidates = Object.keys(appState.records).filter(k => k.startsWith(prefix)).sort();
-    const lastKey = candidates[candidates.length - 1];
     const mStr = String(appState.activeMonth).padStart(2, "0");
-    if (lastKey) {
-      const src = appState.records[lastKey];
-      appState.records[key] = {
-        ...JSON.parse(JSON.stringify(src)),
-        specialEnabled: false,
-        outwardNo: "",
-        itDate: `01-${mStr}-${appState.activeYear}`,
-        letterDate: "",
-        customLetterBody: "",
-        employees: src.employees.map(e => makeEmp({ ...e, id: undefined, special: 0 }))
-      };
-    } else {
-      appState.records[key] = {
-        krutRule: "ceil",
-        autoKrut: true,
-        specialEnabled: false,
-        specialTitle: "कर्मवीर जयंती निधी",
-        specialMode: "basic_da_day",
-        daPercent: 60,
-        daysDivisor: 30,
-        specialPct: 1,
-        specialFixedAmt: 500,
-        specialRound: "round",
-        exemptFixedPay: true,
-        salaryCalcEnabled: false,
-        salDaPct: 53,
-        salHraPct: 10,
-        salDefaultTa: 1800,
-        salDaOnTa: false,
-        salNpsGovtPct: 14,
-        salRound: "round",
-        outwardNo: "",
-        letterDate: "",
-        customLetterBody: "",
-        itDate: `01-${mStr}-${appState.activeYear}`,
-        grantReceived: 0,
-        employees: []
-      };
-    }
-    saveState();
+    appState.records[key] = {
+      krutRule: "ceil",
+      autoKrut: true,
+      specialEnabled: false,
+      specialTitle: "कर्मवीर जयंती निधी",
+      specialMode: "basic_da_day",
+      daPercent: 60,
+      daysDivisor: 30,
+      specialPct: 1,
+      specialFixedAmt: 500,
+      specialRound: "round",
+      exemptFixedPay: true,
+      salaryCalcEnabled: false,
+      salDaPct: 53,
+      salHraPct: 10,
+      salDefaultTa: 1800,
+      salDaOnTa: false,
+      salNpsGovtPct: 14,
+      salRound: "round",
+      outwardNo: "",
+      letterDate: "",
+      customLetterBody: "",
+      itDate: `01-${mStr}-${appState.activeYear}`,
+      grantReceived: 0,
+      employees: []
+    };
   }
   return ensureSalaryDefaults(appState.records[key]);
 }
@@ -2162,7 +2144,8 @@ function onMonthYearChange() {
   appState.activeMonth = intNum(document.getElementById("monthSelect").value) || appState.activeMonth;
   const yr = intNum(document.getElementById("yearInput").value);
   appState.activeYear = (yr >= 1900 && yr <= 2100) ? yr : 2026;
-  saveState();
+  // Do not force-save empty placeholder month to Cloud when just viewing!
+  try { localStorage.setItem(SAL_LS_KEY(), JSON.stringify(appState)); } catch (e) {}
   renderAll();
 }
 
@@ -3551,7 +3534,7 @@ function renderMonthMgrList() {
   if (!box) return;
   const school = getActiveSchool();
   const rows = Object.entries(appState.records || {})
-    .filter(([k]) => k.startsWith(school.id + '|'))
+    .filter(([k, r]) => k.startsWith(school.id + '|') && r && Array.isArray(r.employees) && r.employees.length > 0)
     .map(([key, rec]) => {
       const p = key.split('|');
       const dept = p[1] || '', ym = p[2] || '';
@@ -5912,7 +5895,11 @@ function salScheduleCloudSave() {
 async function salCloudSave(manual) {
   if (!SAL_CLOUD.user || !SAL_CLOUD.db) { if (manual) alert('Firebase कनेक्ट नाही. इंटरनेट तपासा.'); return; }
   try {
-    const raw = JSON.stringify(appState);
+    const _cleanRecords = {};
+    Object.entries(appState.records || {}).forEach(([k, v]) => {
+      if (v && Array.isArray(v.employees) && v.employees.length > 0) _cleanRecords[k] = v;
+    });
+    const raw = JSON.stringify({ ...appState, records: _cleanRecords });
     if (raw.length > 950000) {
       salSetCloudStatus('⚠ डेटा खूप मोठा आहे — बॅकअप घ्या');
       if (manual) alert('डेटा Firestore च्या 1 MB मर्यादेजवळ आहे. कृपया बॅकअप डाउनलोड करा.');
