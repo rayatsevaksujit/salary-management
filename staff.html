@@ -224,23 +224,16 @@
   function renderReport(p) {
     const months = Array.isArray(p.months) ? p.months : [];
     const t = p.totals || {};
-    const rows = months.map(m => `<tr>
-      <td class="l"><b>${esc(m.labelMr || m.ymKey)}</b></td>
-      <td>${fmt(m.basic)}</td>
-      <td>${fmt(m.gross)}</td>
-      <td>${fmt(m.fixedDeposit)}</td>
-      <td>${fmt(m.loan1)}</td>
-      <td>${fmt(m.loan2)}</td>
-      <td>${fmt(m.loan5)}</td>
-      <td>${fmt(m.vehicleLoan)}</td>
-      <td>${fmt(m.homeLoan)}</td>
-      <td>${fmt(m.saving)}</td>
-      <td>${fmt(m.krutadnyata)}</td>
-      <td>${fmt(m.special)}</td>
-      <td><b>${fmt(m.incomeTax)}</b></td>
-      <td><b>${fmt(m.totalDed)}</b></td>
-      <td>${fmt(m.netPay)}</td>
-    </tr>`).join('');
+    const allCols = [
+      ['basic','मूळ वेतन'], ['daAmt','म.भ. (DA)'], ['hraAmt','घरभाडे'], ['taAmt','प्र.भ. (TA)'],
+      ['npsGovtAmt','शासन NPS'], ['otherAllow','फरक / इतर'], ['gross','एकूण पगार',true],
+      ['fixedDeposit','कायम ठेव'], ['loan1','कर्ज 1'], ['loan2','कर्ज 2'], ['loan5','कर्ज 5'],
+      ['vehicleLoan','वाहन कर्ज'], ['homeLoan','गृह कर्ज'], ['saving','सेव्हिंग'],
+      ['rayatBank','रयत बँक एकूण',true], ['krutadnyata','K.Nidhi'], ['special','विशेष निधी'],
+      ['npsEmp10','NPS 10%'], ['incomeTax','Inc. Tax',true], ['totalDed','एकूण कपात',true], ['netPay','निव्वळ पगार',true]
+    ];
+    const cols = allCols.filter(([k,,always]) => always || num(t[k]) > 0 || months.some(m => num(m[k]) > 0));
+    const rows = months.map(m => `<tr><td class="l"><b>${esc(m.labelMr || m.ymKey)}</b></td>${cols.map(([k,,b]) => `<td>${b?'<b>'+fmt(m[k])+'</b>':fmt(m[k])}</td>`).join('')}</tr>`).join('');
     $('repCard').innerHTML = `
       <div class="rep-hd">
         <div class="sch">${esc(p.schoolName || (INDEX_META && INDEX_META.schoolName) || '')}</div>
@@ -263,21 +256,10 @@
       </div>
       <div class="tbl-wrap">
         <table>
-          <thead><tr>
-            <th class="l">महिना</th><th>मूळ वेतन</th><th>एकूण पगार</th><th>कायम ठेव</th>
-            <th>कर्ज 1</th><th>कर्ज 2</th><th>कर्ज 5</th><th>वाहन कर्ज</th><th>गृह कर्ज</th>
-            <th>सेव्हिंग</th><th>K.Nidhi</th><th>विशेष निधी</th><th>Inc. Tax</th><th>एकूण कपात</th><th>निव्वळ</th>
-          </tr></thead>
+          <thead><tr><th class="l">महिना</th>${cols.map(([,lbl]) => `<th>${lbl}</th>`).join('')}</tr></thead>
           <tbody>
             ${rows}
-            <tr class="tot">
-              <td class="l">एकूण (${months.length} महिने)</td>
-              <td>${fmt(t.basic)}</td><td>${fmt(t.gross)}</td><td>${fmt(t.fixedDeposit)}</td>
-              <td>${fmt(t.loan1)}</td><td>${fmt(t.loan2)}</td><td>${fmt(t.loan5)}</td>
-              <td>${fmt(t.vehicleLoan)}</td><td>${fmt(t.homeLoan)}</td><td>${fmt(t.saving)}</td>
-              <td>${fmt(t.krutadnyata)}</td><td>${fmt(t.special)}</td><td>${fmt(t.incomeTax)}</td>
-              <td>${fmt(t.totalDed)}</td><td>${fmt(t.netPay)}</td>
-            </tr>
+            <tr class="tot"><td class="l">एकूण (${months.length} महिने)</td>${cols.map(([k]) => `<td>${fmt(t[k])}</td>`).join('')}</tr>
           </tbody>
         </table>
       </div>
