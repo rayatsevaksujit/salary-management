@@ -5658,20 +5658,28 @@ async function publishStaffSlipsToCloud() {
   const slipsCol = docRef.collection('slips');
   const staffList = [];
   let tdsByPan = {};
+  let tdsReadWarning = '';
   try {
-    const tdsSnap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + u).get();
-    if (tdsSnap.exists) {
-      const td = tdsSnap.data() || {};
-      const tdsState = typeof td.dataJson === 'string' ? JSON.parse(td.dataJson) : null;
-      const allTdsEmps = [];
-      if (tdsState) {
-        if (Array.isArray(tdsState.emps)) allTdsEmps.push(...tdsState.emps);
-        Object.values(tdsState.departments || {}).forEach(dep => { if (dep && Array.isArray(dep.emps)) allTdsEmps.push(...dep.emps); });
+    try {
+      const tdsSnap = await SAL_CLOUD.db.collection('portalData').doc('tdsData_' + u).get();
+      if (tdsSnap.exists) {
+        const td = tdsSnap.data() || {};
+        const tdsState = typeof td.dataJson === 'string' ? JSON.parse(td.dataJson) : null;
+        const allTdsEmps = [];
+        if (tdsState) {
+          if (Array.isArray(tdsState.emps)) allTdsEmps.push(...tdsState.emps);
+          Object.values(tdsState.departments || {}).forEach(dep => { if (dep && Array.isArray(dep.emps)) allTdsEmps.push(...dep.emps); });
+        }
+        allTdsEmps.forEach(te => {
+          const panKey = normalizePan(te.pan);
+          if (panKey && panKey.length >= 5 && Array.isArray(te.rows)) tdsByPan[panKey] = te;
+        });
+      } else {
+        tdsReadWarning = 'TDS Cloud मध्ये डेटा सापडला नाही';
       }
-      allTdsEmps.forEach(te => {
-        const panKey = normalizePan(te.pan);
-        if (panKey && panKey.length >= 5 && Array.isArray(te.rows)) tdsByPan[panKey] = te;
-      });
+    } catch (tdsErr) {
+      console.warn('TDS data read skipped:', tdsErr);
+      tdsReadWarning = 'TDS Cloud डेटा वाचता आला नाही';
     }
     for (let i = 0; i < withPan.length; i++) {
       const g = withPan[i];
@@ -5683,9 +5691,11 @@ async function publishStaffSlipsToCloud() {
         const ri = tdsMonthIndex[mm];
         return tdsEmp && Number.isInteger(ri) ? (tdsEmp.rows[ri] || {}) : {};
       };
-      const monthRows = (Array.isArray(g.months) ? g.months : slots.map((sl, si) => g.months && (g.months[si] || g.months[sl.ymKey])))
-        .filter(m => m && m.hasData)
-        .map(m => {
+      const sourceMonths = slots.map((sl, si) => {
+        const saved = Array.isArray(g.months) ? g.months[si] : (g.months && g.months[sl.ymKey]);
+        return Object.assign({ ymKey: sl.ymKey, labelMr: sl.labelMr || sl.monthLabelMr || sl.ymKey || '' }, saved || {});
+      });
+      const monthRows = sourceMonths.map(m => {
           const tr = readTds(m.ymKey);
           return {
             labelMr: m.labelMr, ymKey: m.ymKey,
@@ -5742,7 +5752,7 @@ async function publishStaffSlipsToCloud() {
     });
     const shortUrl = 'https://rayatsevaksujit.github.io/salary-management/staff.html?s=' + encodeURIComponent(u);
     try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(shortUrl); } catch (_) {}
-    prompt('✅ छोटी सेवक पोर्टल लिंक तयार व कॉपी झाली! (' + withPan.length + ' शिक्षक)\n\nही छोटी लिंक शिक्षकांना WhatsApp वर पाठवा:\n(त्यांनी फक्त नाव निवडून आपला PAN टाकायचा आहे!)', shortUrl);
+    prompt('✅ छोटी सेवक पोर्टल लिंक तयार व कॉपी झाली! (' + withPan.length + ' शिक्षक)\n' + (Object.keys(tdsByPan).length ? '✓ TDS मधील मासिक जमा व शासकीय कपात जोडली आहे.\n' : '⚠ ' + (tdsReadWarning || 'TDS डेटा जुळला नाही') + ' — TDS कॉलम शून्य दाखवले जातील.\n') + '\nही छोटी लिंक शिक्षकांना WhatsApp वर पाठवा:', shortUrl);
   } catch (e) {
     alert('❌ Publish करताना त्रुटी: ' + ((e && e.message) || e) + '\n\n(कृपया नवीन firestore.rules Publish केल्याची खात्री करा!)');
   }
