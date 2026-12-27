@@ -1006,8 +1006,32 @@ body.portal-mode .nav-tabs {
 }
 </style>
 <style id="printPageStyle">@page { size: A4 landscape; margin: 12mm 7mm 7mm 7mm; }</style>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<style>
+.cloud-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 14px;background:#0f2f4f;color:#fff;font-size:13px;border-bottom:2px solid #0ea5e9}
+.cloud-bar a.cb-back,.cloud-bar button.cb-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:7px;font-size:12.5px;font-weight:700;text-decoration:none;cursor:pointer;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.14);color:#fff;font-family:inherit}
+.cloud-bar a.cb-back:hover,.cloud-bar button.cb-btn:hover{background:rgba(255,255,255,.26)}
+.cloud-bar button.cb-save{background:#16a34a;border-color:#22c55e}
+.cloud-bar .cb-status{font-size:12px;opacity:.95}
+.cloud-bar .cb-group{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+@media print{.cloud-bar{display:none!important}}
+</style>
 </head>
 <body>
+<div id="cloudBar" class="cloud-bar no-print">
+  <div class="cb-group">
+    <a class="cb-back" href="https://rayatsevaksujit.github.io/Dakhala/">← शाळा डॅशबोर्डवर परत जा</a>
+    <span id="cbSchool">☁ शाळा लॉगिन तपासत आहे...</span>
+  </div>
+  <div class="cb-group">
+    <span id="cbStatus" class="cb-status"></span>
+    <button type="button" id="cbSaveBtn" class="cb-btn cb-save" style="display:none" onclick="salCloudSave(true)">☁ Cloud Save</button>
+    <button type="button" id="cbPullBtn" class="cb-btn" style="display:none" onclick="salCloudLoad(true)">🔄 Cloud Sync</button>
+    <a id="cbLoginLink" class="cb-back" style="display:none" href="https://rayatsevaksujit.github.io/Dakhala/">🔑 शाळा लॉगिन करा</a>
+  </div>
+</div>
 
 <header class="app-header no-print">
   <div class="brand-box">
@@ -1698,7 +1722,7 @@ let editingEmpId = null;
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(SAL_LS_KEY());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.schools) && parsed.records) {
@@ -1717,7 +1741,7 @@ function loadState() {
 
 function saveState() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+    localStorage.setItem(SAL_LS_KEY(), JSON.stringify(appState)); if (typeof salScheduleCloudSave === 'function') salScheduleCloudSave();
   } catch (e) { console.warn("Save failed:", e); }
 }
 
@@ -5352,8 +5376,164 @@ document.addEventListener("focusout", (e) => {
 });
 
 /* Initial Render */
+
+/* ---- शाळा लॉगिन व Firebase Cloud Sync (portalData/salaryDed_<username>) ---- */
+const SAL_CLOUD = (function(){
+  const p = new URLSearchParams(window.location.search);
+  let u = (p.get('school') || '').trim();
+  let nm = (p.get('name') || '').trim();
+  if (u) {
+    try { sessionStorage.setItem('eDost_sal_school', u); if (nm) sessionStorage.setItem('eDost_sal_schoolName', nm); } catch (e) {}
+  } else {
+    try { u = (sessionStorage.getItem('eDost_sal_school') || '').trim(); nm = (sessionStorage.getItem('eDost_sal_schoolName') || '').trim(); } catch (e) {}
+  }
+  return { user: u, name: nm || u, db: null, timer: null, hydrating: false };
+})();
+function SAL_LS_KEY() {
+  try {
+    var p = new URLSearchParams(window.location.search);
+    var u = (p.get('school') || sessionStorage.getItem('eDost_sal_school') || '').trim();
+    return u ? (STORAGE_KEY + '_' + u) : STORAGE_KEY;
+  } catch (e) { return STORAGE_KEY; }
+}
+function salSetCloudStatus(msg) {
+  const el = document.getElementById('cbStatus');
+  if (el) el.textContent = msg;
+}
+function salEsc(s) { return String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function salInitCloudBar() {
+  const sEl = document.getElementById('cbSchool');
+  const sb = document.getElementById('cbSaveBtn');
+  const pb = document.getElementById('cbPullBtn');
+  const ll = document.getElementById('cbLoginLink');
+  if (typeof firebase === 'undefined') {
+    if (sEl) sEl.textContent = '⚠ ऑफलाईन: फक्त लोकल सेव्ह सुरू';
+    if (ll) ll.style.display = '';
+    return;
+  }
+  try {
+    const mCfg = {
+    apiKey: "AIzaSyCN270jqcwG3Jiv2AnGev2Sq305c6IfKGw",
+    authDomain: "schoolportal-da564.firebaseapp.com",
+    projectId: "schoolportal-da564",
+    storageBucket: "schoolportal-da564.appspot.com",
+    messagingSenderId: "133664185292",
+    appId: "1:133664185292:web:9b8a8296ec45ba58c8db69",
+    measurementId: "G-EN95HD2G5P"
+  };
+    if (!firebase.apps.length) firebase.initializeApp(mCfg);
+    SAL_CLOUD.db = firebase.firestore();
+    firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(){});
+    firebase.auth().onAuthStateChanged(async function(user) {
+      if (!user) {
+        SAL_CLOUD.user = '';
+        if (sEl) sEl.textContent = '💾 लोकल मोड — Cloud सेव्हसाठी शाळा लॉगिन करा';
+        if (sb) sb.style.display = 'none';
+        if (pb) pb.style.display = 'none';
+        if (ll) ll.style.display = '';
+        salSetCloudStatus('');
+        return;
+      }
+      try {
+        const uSnap = await SAL_CLOUD.db.collection('users').doc(user.uid).get();
+        if (!uSnap.exists || uSnap.data().active !== true) {
+          SAL_CLOUD.user = '';
+          if (sEl) sEl.textContent = '⚠ हे खाते सक्रिय नाही (users/' + user.uid + ')';
+          if (ll) ll.style.display = '';
+          return;
+        }
+        const ud = uSnap.data();
+        const urlP = new URLSearchParams(window.location.search);
+        if (ud.role === 'master' && urlP.get('school')) {
+          SAL_CLOUD.user = String(urlP.get('school')).trim();
+          SAL_CLOUD.name = String(urlP.get('name') || SAL_CLOUD.user).trim();
+        } else {
+          SAL_CLOUD.user = String(ud.username || '').trim();
+          SAL_CLOUD.name = String(ud.schoolName || SAL_CLOUD.user).trim();
+        }
+        try {
+          sessionStorage.setItem('eDost_sal_school', SAL_CLOUD.user);
+          sessionStorage.setItem('eDost_sal_schoolName', SAL_CLOUD.name);
+        } catch (e) {}
+        if (sEl) sEl.innerHTML = '🏫 शाळा: <b>' + salEsc(SAL_CLOUD.name) + '</b> (' + salEsc(SAL_CLOUD.user) + ')';
+        if (sb) sb.style.display = '';
+        if (pb) pb.style.display = '';
+        if (ll) ll.style.display = 'none';
+        salCloudLoad(false);
+      } catch (e) {
+        console.error('Salary auth check error:', e);
+        salSetCloudStatus('⚠ Auth तपासणी त्रुटी: ' + (e.message || e));
+      }
+    });
+  } catch (e) {
+    salSetCloudStatus('⚠ Firebase त्रुटी: लोकल सेव्ह सुरू');
+  }
+}
+function salScheduleCloudSave() {
+  if (typeof SAL_CLOUD === 'undefined' || !SAL_CLOUD.user || !SAL_CLOUD.db || SAL_CLOUD.hydrating) return;
+  clearTimeout(SAL_CLOUD.timer);
+  salSetCloudStatus('⏳ Cloud वर सेव्ह होत आहे...');
+  SAL_CLOUD.timer = setTimeout(() => salCloudSave(false), 1800);
+}
+async function salCloudSave(manual) {
+  if (!SAL_CLOUD.user || !SAL_CLOUD.db) { if (manual) alert('Firebase कनेक्ट नाही. इंटरनेट तपासा.'); return; }
+  try {
+    const raw = JSON.stringify(appState);
+    if (raw.length > 950000) {
+      salSetCloudStatus('⚠ डेटा खूप मोठा आहे — बॅकअप घ्या');
+      if (manual) alert('डेटा Firestore च्या 1 MB मर्यादेजवळ आहे. कृपया बॅकअप डाउनलोड करा.');
+      return;
+    }
+    await SAL_CLOUD.db.collection('portalData').doc('salaryDed_' + SAL_CLOUD.user).set({
+      username: SAL_CLOUD.user,
+      schoolName: SAL_CLOUD.name,
+      dataJson: raw,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    const t = new Date().toLocaleTimeString('en-IN');
+    salSetCloudStatus('✓ Cloud सेव्ह: ' + t);
+    if (manual) alert('☁ पगार कपात डेटा Firebase मध्ये सेव्ह झाला!');
+  } catch (e) {
+    console.error('Salary cloud save error:', e);
+    salSetCloudStatus('⚠ Cloud सेव्ह अपयशी (लोकल सुरक्षित)');
+    if (manual) alert('Cloud Save त्रुटी: ' + (e.message || e));
+  }
+}
+async function salCloudLoad(manual) {
+  if (!SAL_CLOUD.user || !SAL_CLOUD.db) { if (manual) alert('Firebase कनेक्ट नाही.'); return; }
+  salSetCloudStatus('⏳ Cloud मधून माहिती आणत आहे...');
+  try {
+    const snap = await SAL_CLOUD.db.collection('portalData').doc('salaryDed_' + SAL_CLOUD.user).get();
+    if (!snap.exists || !snap.data().dataJson) {
+      salSetCloudStatus('ℹ नवीन शाळा — बदल करताच Cloud मध्ये सेव्ह होईल');
+      if (manual) alert('या शाळेचा जुना पगार कपात डेटा अद्याप Cloud मध्ये नाही.');
+      return;
+    }
+    const parsed = JSON.parse(snap.data().dataJson);
+    if (!parsed || !Array.isArray(parsed.schools) || !parsed.records) throw new Error('अवैध Salary Cloud डेटा.');
+    if (manual && !confirm('Cloud मधील जुना पगार कपात डेटा आणल्यास सध्याचा लोकल डेटा बदलला जाईल. पुढे जायचे?')) {
+      salSetCloudStatus('रद्द केले');
+      return;
+    }
+    SAL_CLOUD.hydrating = true;
+    localStorage.setItem(SAL_LS_KEY(), JSON.stringify(parsed));
+    appState = loadState();
+    renderAll();
+    SAL_CLOUD.hydrating = false;
+    salSetCloudStatus('✓ Cloud मधून जुना डेटा लोड झाला');
+    if (manual) alert('✓ Cloud मधून पगार कपात डेटा आला!');
+  } catch (e) {
+    SAL_CLOUD.hydrating = false;
+    console.error('Salary cloud load error:', e);
+    salSetCloudStatus('⚠ Cloud लोड अपयशी (लोकल वापर सुरू)');
+    if (manual) alert('Cloud Load त्रुटी: ' + (e.message || e));
+  }
+}
+
 window.addEventListener("hashchange", renderAll);
 renderAll();
+salInitCloudBar();
 </script>
 </body>
 </html>
+
