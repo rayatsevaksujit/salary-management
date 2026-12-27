@@ -1128,6 +1128,22 @@ body.portal-mode .nav-tabs {
   </div>
 </div>
 
+<!-- Clickable TDS Employee Picker Modal (auto-hides already assigned PAN/Aadhaar) -->
+<div class="modal-backdrop no-print" id="tdsPickModal" style="z-index:10050;" onclick="if(event.target===this)closeTdsPickModal()">
+  <div class="modal-card" style="max-width:560px;max-height:86vh;display:flex;flex-direction:column;">
+    <div class="card-head">
+      <h3 style="font-size:15.5px;">🔍 TDS मधून कर्मचारी निवडा (क्लिक करा)</h3>
+      <button type="button" class="btn btn-sm" onclick="closeTdsPickModal()">✖ बंद करा</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0;">
+      <input type="text" id="tdsPickSearch" class="ctrl en" placeholder="नाव किंवा PAN शोधा..." style="flex:1;min-width:180px;" oninput="renderTdsPickList()">
+      <label class="chk-lbl" style="font-size:12px;"><input type="checkbox" id="tdsPickShowUsed" onchange="renderTdsPickList()"> आधीच वापरलेली नावेही दाखवा</label>
+    </div>
+    <div id="tdsPickHint" style="font-size:12px;color:#475569;margin-bottom:6px;"></div>
+    <div id="tdsPickList" style="overflow-y:auto;max-height:52vh;border:1px solid #cbd5e1;border-radius:8px;divide-y:1px solid #e2e8f0;"></div>
+  </div>
+</div>
+
 <!-- Unified System Settings Modal -->
 <div class="modal-backdrop no-print" id="settingsModal">
   <div class="modal-card" style="max-width:860px;">
@@ -3642,6 +3658,88 @@ function tdsEmpMonthPayAndNps(t, monthNum) {
   return { pay, hasNps };
 }
 
+let _tdsPickEmps = [];
+function applyTdsEmpToModal(t, by) {
+  const stEl = document.getElementById('empModalTdsStatus');
+  const setIf = (id, val, force) => {
+    const el = document.getElementById(id);
+    if (!el || !val) return false;
+    if (force || !String(el.value || '').trim() || el.value === '0') { el.value = val; return true; }
+    return false;
+  };
+  const filled = [];
+  if (setIf('m_nameEn', String(t.n || '').trim(), false)) filled.push('English Name');
+  if (setIf('m_desigEn', String(t.d || '').trim(), false)) filled.push('Designation');
+  if (setIf('m_pan', String(t.pan || '').toUpperCase().replace(/[^A-Z0-9]/g,''), false)) filled.push('PAN');
+  if (setIf('m_aadhaar', String(t.aad || '').replace(/\D/g,'').slice(0,12), false)) filled.push('Aadhaar');
+  if (setIf('m_mobile', String(t.mob || '').replace(/\D/g,'').slice(-10), false)) filled.push('Mobile');
+  const info = tdsEmpMonthPayAndNps(t, appState.activeMonth);
+  if (info.pay > 0 && setIf('m_basic', String(info.pay), false)) filled.push('Basic Pay');
+  const npsEl = document.getElementById('m_hasNps');
+  if (npsEl && info.hasNps && !npsEl.checked) { npsEl.checked = true; filled.push('NPS लागू'); }
+  if (stEl) {
+    stEl.style.display = 'block';
+    stEl.textContent = '✅ TDS मधून जुळले (' + by + '): ' + t.n + (filled.length ? ' — भरलेले: ' + filled.join(', ') : ' (सर्व माहिती आधीच भरलेली होती)') + '. आता "💾 जतन करा" दाबा (सर्व महिन्यांतही आपोआप जाईल)!';
+    stEl.style.background = '#dcfce7'; stEl.style.color = '#166534'; stEl.style.border = '1px solid #86efac';
+  }
+}
+function openTdsPickModal(tdsEmps, hintName) {
+  _tdsPickEmps = Array.isArray(tdsEmps) ? tdsEmps : [];
+  const modal = document.getElementById('tdsPickModal');
+  if (!modal) return;
+  const sEl = document.getElementById('tdsPickSearch');
+  const uEl = document.getElementById('tdsPickShowUsed');
+  const hEl = document.getElementById('tdsPickHint');
+  if (sEl) sEl.value = '';
+  if (uEl) uEl.checked = false;
+  if (hEl) hEl.textContent = 'कपात यादीतील कर्मचारी: ' + (hintName || '-') + ' — ज्यांची PAN/आधार या महिन्यात आधीच भरली आहे ती नावे आपोआप लपवली आहेत.';
+  modal.style.display = 'flex';
+  modal.classList.add('open');
+  renderTdsPickList();
+  if (sEl) setTimeout(() => sEl.focus(), 60);
+}
+function closeTdsPickModal() {
+  const modal = document.getElementById('tdsPickModal');
+  if (modal) { modal.style.display = 'none'; modal.classList.remove('open'); }
+}
+function renderTdsPickList() {
+  const box = document.getElementById('tdsPickList');
+  if (!box) return;
+  const q = String(document.getElementById('tdsPickSearch')?.value || '').trim().toUpperCase();
+  const showUsed = Boolean(document.getElementById('tdsPickShowUsed')?.checked);
+  const normP = v => String(v||'').toUpperCase().replace(/[^A-Z0-9]/g,'').trim();
+  const normA = v => String(v||'').replace(/\D/g,'').trim();
+  const rec = getOrCreateCurrentRecord();
+  const usedPans = new Set(), usedAads = new Set();
+  (rec && Array.isArray(rec.employees) ? rec.employees : []).forEach(x => {
+    if (!x || x.id === editingEmpId) return;
+    if (normP(x.pan).length >= 5) usedPans.add(normP(x.pan));
+    if (normA(x.aadhaar).length >= 8) usedAads.add(normA(x.aadhaar));
+  });
+  const items = _tdsPickEmps.map((t, i) => {
+    const tp = normP(t.pan), ta = normA(t.aad);
+    const used = (tp.length >= 5 && usedPans.has(tp)) || (ta.length >= 8 && usedAads.has(ta));
+    return { t, i, used };
+  }).filter(x => (showUsed || !x.used) && (!q || String(x.t.n||'').toUpperCase().includes(q) || String(x.t.pan||'').toUpperCase().includes(q) || String(x.t.mob||'').includes(q)));
+  if (!items.length) {
+    box.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;font-size:13px;">कोणतीही न वापरलेली नावे सापडली नाहीत.</div>';
+    return;
+  }
+  box.innerHTML = items.map(x => `<div onclick="selectTdsPickIdx(${x.i})" style="padding:9px 12px;border-bottom:1px solid #e2e8f0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;background:${x.used?'#f8fafc':'#fff'};" onmouseover="this.style.background='#eff6ff'" onmouseout="this.style.background='${x.used?'#f8fafc':'#fff'}'">
+    <div>
+      <div style="font-weight:700;color:#0f172a;font-size:13.5px;">${esc(x.t.n || '')}${x.used?' <span style="font-size:10.5px;background:#e2e8f0;color:#475569;padding:1px 6px;border-radius:999px;">आधीच वापरले</span>':''}</div>
+      <div style="font-size:11.5px;color:#475569;">${x.t.d?esc(x.t.d)+' | ':''}PAN: <b>${esc(x.t.pan||'-')}</b> | Mob: ${esc(x.t.mob||'-')}</div>
+    </div>
+    <span style="background:#0f766e;color:#fff;padding:3px 9px;border-radius:6px;font-size:11.5px;font-weight:700;white-space:nowrap;">निवडा ✓</span>
+  </div>`).join('');
+}
+function selectTdsPickIdx(i) {
+  const t = _tdsPickEmps[i];
+  if (!t) return;
+  closeTdsPickModal();
+  applyTdsEmpToModal(t, 'निवड');
+}
+
 async function fetchCurrentEmpFromTds() {
   const stEl = document.getElementById('empModalTdsStatus');
   const setSt = (msg, ok) => {
@@ -3666,31 +3764,11 @@ async function fetchCurrentEmpFromTds() {
     let t = hit ? hit.emp : null;
     let by = hit ? hit.by : '';
     if (!t) {
-      const listTxt = tdsEmps.map((e, i) => (i + 1) + '. ' + e.n + (e.pan ? ' (' + e.pan + ')' : '')).join('\n');
-      const pick = prompt('आपोआप जुळणी सापडली नाही ("' + (q.nameEn || document.getElementById('m_nameMr')?.value || '') + '").\n\nTDS मधून कर्मचाऱ्याचा क्रमांक टाका:\n\n' + listTxt);
-      if (!pick) { setSt('ℹ️ निवड रद्द केली.', false); return; }
-      const idx = parseInt(pick, 10) - 1;
-      if (!Number.isFinite(idx) || idx < 0 || idx >= tdsEmps.length) { setSt('⚠️ चुकीचा क्रमांक निवडला.', false); return; }
-      t = tdsEmps[idx];
-      by = 'मॅन्युअल निवड';
+      openTdsPickModal(tdsEmps, q.nameEn || document.getElementById('m_nameMr')?.value || '');
+      setSt('ℹ️ खिडकीतून नावावर क्लिक करून निवडा (आधीच PAN दिलेली नावे लपवली आहेत).', true);
+      return;
     }
-    const setIf = (id, val, force) => {
-      const el = document.getElementById(id);
-      if (!el || !val) return false;
-      if (force || !String(el.value || '').trim() || el.value === '0') { el.value = val; return true; }
-      return false;
-    };
-    const filled = [];
-    if (setIf('m_nameEn', String(t.n || '').trim(), false)) filled.push('English Name');
-    if (setIf('m_desigEn', String(t.d || '').trim(), false)) filled.push('Designation');
-    if (setIf('m_pan', String(t.pan || '').toUpperCase().replace(/[^A-Z0-9]/g,''), false)) filled.push('PAN');
-    if (setIf('m_aadhaar', String(t.aad || '').replace(/\D/g,'').slice(0,12), false)) filled.push('Aadhaar');
-    if (setIf('m_mobile', String(t.mob || '').replace(/\D/g,'').slice(-10), false)) filled.push('Mobile');
-    const info = tdsEmpMonthPayAndNps(t, appState.activeMonth);
-    if (info.pay > 0 && setIf('m_basic', String(info.pay), false)) filled.push('Basic Pay');
-    const npsEl = document.getElementById('m_hasNps');
-    if (npsEl && info.hasNps && !npsEl.checked) { npsEl.checked = true; filled.push('NPS लागू'); }
-    setSt('✅ TDS मधून जुळले (' + by + '): ' + t.n + (filled.length ? ' — भरलेले: ' + filled.join(', ') : ' (सर्व माहिती आधीच भरलेली होती)') + '. आता "💾 जतन करा" दाबा!', true);
+    applyTdsEmpToModal(t, by);
   } catch (e) {
     setSt('❌ ' + ((e && e.message) || e), false);
   }
@@ -3716,6 +3794,24 @@ function saveEmpModal() {
   } else if (rec.specialEnabled && rec.specialMode !== "manual") {
     e.special = calcSpecialValue(e, rec);
   }
+  // Auto-propagate PAN / Aadhaar / Mobile / English Name to same employee across ALL months (so you fill once!)
+  const _sch = getActiveSchool();
+  const _normMrK = v => String(v||'').replace(/^(?:श्री\.?|श्रीमती\.?|सौ\.?|कु\.?|डॉ\.?|प्रा\.?)\s*/g,'').replace(/\s+/g,' ').trim();
+  const _mrKey = _normMrK(e.nameMr);
+  const _memKey = String(e.memNo||'').trim();
+  Object.entries(appState.records || {}).forEach(([k, otherRec]) => {
+    if (!k.startsWith(_sch.id + '|')) return;
+    (otherRec && Array.isArray(otherRec.employees) ? otherRec.employees : []).forEach(o => {
+      if (!o || o === e) return;
+      const same = (_memKey && _memKey !== '0' && String(o.memNo||'').trim() === _memKey) || (_mrKey && _normMrK(o.nameMr) === _mrKey);
+      if (!same) return;
+      if (!String(o.pan||'').trim() && e.pan) o.pan = e.pan;
+      if (!String(o.aadhaar||'').trim() && e.aadhaar) o.aadhaar = e.aadhaar;
+      if (!String(o.mobile||'').trim() && e.mobile) o.mobile = e.mobile;
+      if (!String(o.nameEn||'').trim() && e.nameEn) o.nameEn = e.nameEn;
+      if (!String(o.desigEn||'').trim() && e.desigEn) o.desigEn = e.desigEn;
+    });
+  });
   saveState();
   closeEmpModal();
   renderCurrentTab();
